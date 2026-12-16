@@ -1,59 +1,82 @@
-/**
- * Independent, normalized hypotheses derived from Dalrae1/Powerline.io at
- * commit 166621ad6b08d1ab68f2be041b0fdaae1e4ae3ff (2026-06-30).
- * These are secondary evidence, not copied game logic or calibration.
- *
- * Source files: PowerlineServer.js, modules/{Server,Snake,Food}.js,
- * webserver/codenzi/{Grid,Snake,Network}.js.
+/** Dalrae1/Powerline.io, commit 166621ad6b08d1ab68f2be041b0fdaae1e4ae3ff.
+ * Server constants are converted to grid intervals and seconds at the boundary.
  */
 export const dalraeUnits = {
-  serverUnitsPerGridInterval: 5, // 50 client grid units / 10 client units per server unit
+  serverUnitsPerGridInterval: 5,
+  clientUnitsPerGridInterval: 50,
   updateSeconds: 0.1,
   movementMultiplierPerUpdate: 3,
   baseSpeedCoefficient: 0.25,
-  maxRubSpeedCoefficient: 0.2,
-  maxFoodBoostCoefficient: 0.255,
-  maxRubCoefficientIncrementPerUpdate: 0.003,
-  decayCoefficientPerUpdate: 0.001,
+  rubCap: 200,
+  comboCap: 255,
+  rubIncrement: 3,
+  comboIncrement: 2,
+  decay: 1,
   rubRadiusServerUnits: 4,
   defaultLengthServerUnits: 10,
-  foodLengthIncrementServerUnits: 1.5,
-  minimumClientStrokeWidth: 2.5,
-  maximumClientStrokeWidth: 8,
-  clientWidthGainPerClientLength: 1 / 1000,
-  clientUnitsPerGridInterval: 50,
-  minimumLengthZoom: 1.4,
-  longLengthZoom: 1,
+  foodLengthServerUnits: 1.5,
+  foodScore: 10,
+  foodRadiusServerUnits: 3,
+  foodComboWindowSeconds: 0.5,
+  foodComboThreshold: 5,
+  defaultZoom: 2,
+  minimumZoom: 1.5,
   zoomLengthSpanServerUnits: 100,
 } as const;
 
+const toWorld = (serverUnits: number) => serverUnits / dalraeUnits.serverUnitsPerGridInterval;
+const speedScale = dalraeUnits.movementMultiplierPerUpdate / (dalraeUnits.serverUnitsPerGridInterval * dalraeUnits.updateSeconds);
+const speedPerPoint = speedScale / 1000;
+const baseSpeed = dalraeUnits.baseSpeedCoefficient * speedScale;
+
 export const dalraeWorldCandidates = {
-  baseSpeed: dalraeUnits.baseSpeedCoefficient * dalraeUnits.movementMultiplierPerUpdate / dalraeUnits.updateSeconds / dalraeUnits.serverUnitsPerGridInterval,
-  rubbingSpeedCeiling: (dalraeUnits.baseSpeedCoefficient + dalraeUnits.maxRubSpeedCoefficient) * dalraeUnits.movementMultiplierPerUpdate / dalraeUnits.updateSeconds / dalraeUnits.serverUnitsPerGridInterval,
-  foodBoostSpeedCeiling: (dalraeUnits.baseSpeedCoefficient + dalraeUnits.maxFoodBoostCoefficient) * dalraeUnits.movementMultiplierPerUpdate / dalraeUnits.updateSeconds / dalraeUnits.serverUnitsPerGridInterval,
-  rubbingRadius: dalraeUnits.rubRadiusServerUnits / dalraeUnits.serverUnitsPerGridInterval,
-  defaultLength: dalraeUnits.defaultLengthServerUnits / dalraeUnits.serverUnitsPerGridInterval,
-  foodLengthIncrement: dalraeUnits.foodLengthIncrementServerUnits / dalraeUnits.serverUnitsPerGridInterval,
-  zoomLengthSpan: dalraeUnits.zoomLengthSpanServerUnits / dalraeUnits.serverUnitsPerGridInterval,
+  baseSpeed,
+  rubbingSpeedCeiling: baseSpeed + dalraeUnits.rubCap * speedPerPoint,
+  foodBoostSpeedCeiling: baseSpeed + dalraeUnits.comboCap * speedPerPoint,
+  rubbingRadius: toWorld(dalraeUnits.rubRadiusServerUnits),
+  defaultLength: toWorld(dalraeUnits.defaultLengthServerUnits),
+  foodLengthIncrement: toWorld(dalraeUnits.foodLengthServerUnits),
+  foodRadius: toWorld(dalraeUnits.foodRadiusServerUnits),
+  zoomLengthSpan: toWorld(dalraeUnits.zoomLengthSpanServerUnits),
 } as const;
 
-/** Relative speed changes avoid treating the conflicting spatial speed scale as calibrated. */
-export function referenceRateNormalizedToBase(baseWorldSpeed:number) {
-  return {
-    maximumRubAcceleration: baseWorldSpeed * (dalraeUnits.maxRubCoefficientIncrementPerUpdate / dalraeUnits.baseSpeedCoefficient) / dalraeUnits.updateSeconds,
-    decay: baseWorldSpeed * (dalraeUnits.decayCoefficientPerUpdate / dalraeUnits.baseSpeedCoefficient) / dalraeUnits.updateSeconds,
-  };
+/** Dalrae scores growth above the spawn body, with ten points per default food. */
+export function referenceScoreForLength(length: number): number {
+  return (length - dalraeWorldCandidates.defaultLength) / dalraeWorldCandidates.foodLengthIncrement * dalraeUnits.foodScore;
 }
 
-/** Relative width/zoom curves anchored to our measured minimum values. */
-export function referenceThicknessRatio(length:number,minimumLength:number) {
-  const extraWorld=Math.max(0,length-minimumLength);
-  const referenceWidth=Math.min(dalraeUnits.maximumClientStrokeWidth,
-    dalraeUnits.minimumClientStrokeWidth + extraWorld * dalraeUnits.clientUnitsPerGridInterval * dalraeUnits.clientWidthGainPerClientLength);
-  return referenceWidth/dalraeUnits.minimumClientStrokeWidth;
+export function referenceLengthForScore(score: number): number {
+  return dalraeWorldCandidates.defaultLength + score / dalraeUnits.foodScore * dalraeWorldCandidates.foodLengthIncrement;
 }
-export function referenceZoomRatio(length:number,minimumLength:number) {
-  const progress=Math.max(0,Math.min(1,(length-minimumLength)/dalraeWorldCandidates.zoomLengthSpan));
-  const zoom=dalraeUnits.minimumLengthZoom+(dalraeUnits.longLengthZoom-dalraeUnits.minimumLengthZoom)*progress;
-  return zoom/dalraeUnits.minimumLengthZoom;
+
+export function referenceRubIncrement(distance: number): number {
+  const serverDistance = distance * dalraeUnits.serverUnitsPerGridInterval;
+  if (serverDistance >= dalraeUnits.rubRadiusServerUnits) return 0;
+  return dalraeUnits.rubIncrement * (5 - Math.max(serverDistance, 1)) / 4;
+}
+
+export function referenceSpeedAfterTick(speed: number, rubDistance: number | null, combo: boolean): number {
+  let extra = Math.max(0, (speed - baseSpeed) / speedPerPoint);
+  const rubbing = rubDistance !== null && rubDistance < dalraeWorldCandidates.rubbingRadius;
+  if (rubbing) {
+    const increment = referenceRubIncrement(rubDistance);
+    if (extra + increment <= dalraeUnits.rubCap + 1e-9) extra += increment;
+  }
+  if (combo && extra < dalraeUnits.comboCap) {
+    extra = Math.min(dalraeUnits.comboCap, extra + dalraeUnits.comboIncrement);
+  } else if (!combo && !rubbing) {
+    extra = Math.max(0, extra - dalraeUnits.decay);
+  }
+  return baseSpeed + extra * speedPerPoint;
+}
+
+export function referenceThickness(length: number): number {
+  const lengthClient = (length - dalraeWorldCandidates.defaultLength) * dalraeUnits.clientUnitsPerGridInterval;
+  return Math.min(8, 2.5 + lengthClient / 1000) / dalraeUnits.clientUnitsPerGridInterval;
+}
+
+export function referenceZoom(length: number, viewport: {width: number; height: number}): number {
+  const progress = Math.max(0, Math.min(1, (length - dalraeWorldCandidates.defaultLength) / dalraeWorldCandidates.zoomLengthSpan));
+  const zoom = dalraeUnits.defaultZoom + (dalraeUnits.minimumZoom - dalraeUnits.defaultZoom) * progress;
+  return dalraeUnits.clientUnitsPerGridInterval * zoom * 0.92 * Math.max(viewport.height / 850, viewport.width / 1500);
 }

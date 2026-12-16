@@ -1,31 +1,168 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {defaultProfile} from '../physics/profile.ts';import {advanceTo,createRun,queueDirection} from './engine.ts';
 const room=()=>{const r=newRoom();r.obstacles=[];r.goal=null;r.spawn={x:10,y:10,direction:'right'};return r};
-test('straight movement and body length',()=>{const s=createRun(room(),{startingLength:4.85,latencyMs:0});advanceTo(s,1);assert.ok(Math.abs(s.head.x-13.61)<.02);assert.ok(Math.abs(s.head.x-s.body.at(-1)!.x-4.85)<.02)});
-test('input time independent of render intervals',()=>{const a=createRun(room(),{startingLength:4.85,latencyMs:0}),b=createRun(room(),{startingLength:4.85,latencyMs:0});queueDirection(a,'down',.23);queueDirection(b,'down',.23);advanceTo(a,1);for(let i=1;i<=120;i++)advanceTo(b,i/120);assert.ok(Math.abs(a.head.x-b.head.x)<1e-6);assert.ok(Math.abs(a.head.y-b.head.y)<1e-6)});
-test('swept thin goal and obstacle',()=>{const r=room();r.goal={x:11,y:9,width:.01,height:2};let s=createRun(r,{startingLength:4.85,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'completed');r.goal=null;r.obstacles=[{id:'wall',x:11,y:9,width:.01,height:2,boostable:false}];s=createRun(r,{startingLength:4.85,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'death')});
-test('boost only from boostable surface',()=>{const r=room();r.obstacles=[{id:'rail',x:11,y:10.15,width:8,height:.3,boostable:true}];const a=createRun(r,{startingLength:4.85,latencyMs:0});advanceTo(a,.5);assert.ok(a.speed>defaultProfile.movement.baseSpeed);r.obstacles[0].boostable=false;const b=createRun(r,{startingLength:4.85,latencyMs:0});advanceTo(b,.5);assert.equal(b.speed,defaultProfile.movement.baseSpeed)});
-test('injected timing profile changes execution time',()=>{const p={...defaultProfile,timing:{scheduleInput:(t:number)=>t+.4}};const s=createRun(room(),{startingLength:4.85,latencyMs:100},p);queueDirection(s,'down',.2);advanceTo(s,.3);assert.equal(s.direction,'right');advanceTo(s,.7);assert.equal(s.direction,'down')});
-test('point head passes with visible body overlap until centerline reaches solid obstacle',()=>{const r=room();r.obstacles=[{id:'near',x:11,y:10.04,width:1,height:2,boostable:false}];const s=createRun(r,{startingLength:4.85,latencyMs:0});advanceTo(s,1);assert.equal(s.result,null);assert.ok(s.head.x>11)});
-test('death position and marker coordinate are the exact obstacle boundary crossing',()=>{const r=room();r.obstacles=[{id:'wall',x:11,y:9,width:.001,height:2,boostable:false}];const s=createRun(r,{startingLength:4.85,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-11)<1e-10);assert.deepEqual(s.result?.position,s.head)});
-test('room boundary is hit at the actual boundary, independent of zoom and thickness',()=>{const r=room();r.arena.width=12;const p={...defaultProfile,dimensions:{...defaultProfile.dimensions,thicknessForLength:()=>4,zoomForLength:()=>100}};const s=createRun(r,{startingLength:4.85,latencyMs:0},p);advanceTo(s,2);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-12)<1e-10)});
-test('self crossing hits the older body centerline but close parallel movement survives',()=>{const r=room();r.spawn.x=30;const s=createRun(r,{startingLength:20,latencyMs:0});s.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:12},{x:8,y:12},{x:8,y:10}];s.head={x:10,y:10};s.direction='right';advanceTo(s,1);assert.equal(s.result?.kind,'death');assert.equal(s.result?.detail,'self');assert.ok(Math.abs(s.head.x-12)<1e-10);
-  const t=createRun(r,{startingLength:20,latencyMs:0});t.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:10.04},{x:8,y:10.04},{x:8,y:10}];t.head={x:10,y:10};t.direction='right';advanceTo(t,.4);assert.equal(t.result,null)});
-test('active boost source follows eligible surface and clears while speed decays',()=>{const r=room();r.obstacles=[{id:'rail',x:10,y:11,width:2,height:.2,boostable:true}];const s=createRun(r,{startingLength:4.85,latencyMs:0});assert.equal(s.activeBoost?.id,'rail');advanceTo(s,.58);assert.equal(s.activeBoost,null);assert.ok(s.speed>defaultProfile.movement.baseSpeed)});
-test('arena boundary is a boost source when parallel and never a body source',()=>{const r=room();r.spawn={x:10,y:1,direction:'right'};const s=createRun(r,{startingLength:4.85,latencyMs:0});assert.equal(s.activeBoost?.kind,'boundary');assert.deepEqual(s.activeBoost?.point,{x:10,y:0});r.spawn={x:10,y:10,direction:'right'};const b=createRun(r,{startingLength:4.85,latencyMs:0});assert.equal(b.activeBoost,null)});
-test('maximum provisional speed cannot tunnel through a thin obstacle',()=>{const r=room();r.obstacles=[{id:'thin',x:10.025,y:9,width:.0001,height:2,boostable:false}];const p={...defaultProfile,movement:{...defaultProfile.movement,baseSpeed:9.7,advanceSpeed:()=>9.7}};const s=createRun(r,{startingLength:4.85,latencyMs:0},p);advanceTo(s,1/240);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-10.025)<1e-10)});
+test('a long gap between frames allows steering afterward if the run survives', () => {
+  const s = createRun(room(), {startingScore:0, latencyMs:0});
+  advanceTo(s, .1);
+  advanceTo(s, 4);
+  assert.equal(s.result, null);
+  assert.ok(Math.abs(s.head.x - 16) < 1e-8);
+  queueDirection(s, 'down', 4);
+  advanceTo(s, 4.5);
+  assert.equal(s.direction, 'down');
+  assert.ok(Math.abs(s.head.y - 10.75) < 1e-8);
+});
 
-test('nearer cardinal surface accelerates faster without changing the speed ceiling',()=>{
-  const rail={id:'rail',x:8,y:11,width:20,height:.2,boostable:true};
-  const near=room(),far=room();near.obstacles=[rail];far.obstacles=[rail];far.spawn.y=9.5;
-  const a=createRun(near,{startingLength:4.85,latencyMs:0}),b=createRun(far,{startingLength:4.85,latencyMs:0});
+test('a long gap between frames records the collision time instead of the return time', () => {
+  const r = room();
+  r.obstacles.push({id:'wall', x:13, y:9, width:.05, height:2, boostable:false});
+  const s = createRun(r, {startingScore:0, latencyMs:0});
+  advanceTo(s, .1);
+  advanceTo(s, 20);
+  assert.equal(s.result?.detail, 'wall');
+  assert.deepEqual(s.result?.position, {x:13,y:10});
+  assert.ok(Math.abs(s.result!.elapsed - 2) < 1e-8);
+});
+test('straight movement and body length',()=>{const s=createRun(room(),{startingScore:95,latencyMs:0});advanceTo(s,1);assert.ok(Math.abs(s.head.x-11.5)<.02);assert.ok(Math.abs(s.head.x-s.body.at(-1)!.x-4.85)<.02)});
+test('a 4,000-point starting body grows from the arena edge until full length', () => {
+  const r = room();
+  r.arena.width = 180;
+  const s = createRun(r, {startingScore:4000, latencyMs:0});
+  const anchor = {x:0, y:10};
+  assert.equal(s.referenceTick.targetLength, 122);
+  assert.deepEqual(s.body.at(-1), anchor);
+  advanceTo(s, 74);
+  assert.equal(s.result, null);
+  assert.deepEqual(s.body.at(-1), anchor);
+  assert.ok(Math.abs(s.referenceTick.visualLength - 121) < 1e-8);
+  advanceTo(s, 75);
+  assert.equal(s.referenceTick.visualLength, 122);
+  assert.ok(Math.abs(s.body.at(-1)!.x - .5) < 1e-8);
+});
+
+test('a wall behind spawn anchors the tail through a corner during growth', () => {
+  const r = room();
+  r.obstacles = [{id:'behind', x:6, y:9, width:2, height:2, boostable:false}];
+  const s = createRun(r, {startingScore:100, latencyMs:0});
+  queueDirection(s, 'down', .5);
+  advanceTo(s, 1.5);
+  assert.equal(s.result, null);
+  assert.deepEqual(s.body.at(-1), {x:8, y:10});
+  assert.ok(Math.abs(s.referenceTick.visualLength - 4.25) < 1e-8);
+  advanceTo(s, 2.5);
+  assert.equal(s.referenceTick.visualLength, 5);
+  assert.ok(Math.abs(s.body.at(-1)!.x - 8.75) < 1e-8);
+});
+test('input time independent of render intervals',()=>{const a=createRun(room(),{startingScore:95,latencyMs:0}),b=createRun(room(),{startingScore:95,latencyMs:0});queueDirection(a,'down',.23);queueDirection(b,'down',.23);advanceTo(a,1);for(let i=1;i<=120;i++)advanceTo(b,i/120);assert.ok(Math.abs(a.head.x-b.head.x)<1e-6);assert.ok(Math.abs(a.head.y-b.head.y)<1e-6)});
+test('a single opposite input is rejected', () => {
+  const s = createRun(room(), {startingScore:95, latencyMs:0});
+  queueDirection(s, 'left', .099);
+  advanceTo(s, .3);
+  assert.equal(s.direction, 'right');
+  assert.equal(s.lastTurnAt, null);
+});
+
+test('isolated turns execute on the key timestamp with default latency', () => {
+  const s = createRun(room(), {startingScore:95, latencyMs:0});
+  queueDirection(s, 'up', .101);
+  advanceTo(s, .1);
+  assert.equal(s.direction, 'right');
+  advanceTo(s, .101);
+  assert.equal(s.direction, 'up');
+  assert.ok(Math.abs(s.lastTurnAt! - .101) < 1e-9);
+});
+
+test('rapid U-turns queue both corners within and across physics ticks', () => {
+  for (const [first, second] of [[.1, .105], [.098, .103], [.1, .1]]) {
+    const r = room();
+    r.spawn.direction = 'up';
+    const s = createRun(r, {startingScore:95, latencyMs:0});
+    queueDirection(s, 'right', first);
+    queueDirection(s, 'down', second);
+
+    advanceTo(s, second);
+    assert.equal(s.direction, 'right');
+    assert.ok(Math.abs(s.lastTurnAt! - first) < 1e-9);
+    assert.deepEqual(s.turns.map(turn => turn.direction), ['down']);
+
+    const firstCornerTime = first;
+
+    const secondCornerTime = second + .03;
+    advanceTo(s, secondCornerTime);
+    assert.equal(s.direction, 'down');
+    assert.ok(Math.abs(s.lastTurnAt! - secondCornerTime) < 1e-9);
+    assert.ok(secondCornerTime - firstCornerTime >= .03 - 1e-9);
+    const [secondCorner, firstCorner] = s.body.slice(1, 3);
+    assert.equal(secondCorner.y, firstCorner.y);
+    assert.ok(secondCorner.x - firstCorner.x >= .04);
+    assert.equal(s.result, null);
+  }
+});
+test('a rapid non-reversing pair preserves input order and adds the reference 30 ms delay',()=>{
+  const s=createRun(room(),{startingScore:95,latencyMs:0});
+  queueDirection(s,'down',.1);queueDirection(s,'right',.105);
+  advanceTo(s,.134);assert.equal(s.direction,'down');
+  advanceTo(s,.135);assert.equal(s.direction,'right');
+  assert.ok(Math.abs(s.lastTurnAt!-.135)<1e-9);
+});
+test('intentionally spaced U-turn inputs are accepted while both corners are still pending',()=>{
+  const s=createRun(room(),{startingScore:95,latencyMs:90});
+  queueDirection(s,'down',.1);queueDirection(s,'left',.145);
+  advanceTo(s,.234);assert.equal(s.direction,'down');
+  advanceTo(s,.235);assert.equal(s.direction,'left');
+  assert.ok(Math.abs(s.body[1].y-s.body[2].y-defaultProfile.movement.baseSpeed*.045)<1e-8);
+});
+test('queued corners cannot execute closer than the minimum time even if their spatial gap has passed',()=>{
+  const p={...defaultProfile,timing:{...defaultProfile.timing,scheduleInput:(t:number)=>t,rapidInputDelay:0}};
+  const s=createRun(room(),{startingScore:95,latencyMs:0},p);
+  queueDirection(s,'down',.1);queueDirection(s,'right',.1);
+  advanceTo(s,.129);assert.equal(s.direction,'down');
+  advanceTo(s,.13);assert.equal(s.direction,'right');
+  assert.ok(Math.abs(s.lastTurnAt!-.13)<1e-9);
+});
+test('corners split forward motion at the minimum path gap and keep the remaining travel',()=>{
+  const p={...defaultProfile,timing:{...defaultProfile.timing,scheduleInput:(t:number)=>t,minimumTurnInterval:0,rapidInputDelay:0}};
+  const s=createRun(room(),{startingScore:95,latencyMs:0},p);
+  queueDirection(s,'down',.1);queueDirection(s,'right',.1);advanceTo(s,.2);
+  assert.equal(s.direction,'right');
+  assert.ok(Math.abs(s.body[1].y-s.body[2].y-.04)<1e-8);
+  assert.ok(Math.abs(s.head.x-s.body[1].x-(p.movement.baseSpeed*.1-.04))<1e-8);
+});
+test('rapid turn path is identical across coarse and fine frame advances',()=>{
+  const a=createRun(room(),{startingScore:95,latencyMs:0});
+  const b=createRun(room(),{startingScore:95,latencyMs:0});
+  for(const s of [a,b]){queueDirection(s,'down',.1);queueDirection(s,'right',.105);queueDirection(s,'up',.11)}
+  advanceTo(a,.3);
+  for(let i=1;i<=36;i++)advanceTo(b,i/120);
+  assert.equal(a.direction,b.direction);
+  assert.ok(Math.hypot(a.head.x-b.head.x,a.head.y-b.head.y)<1e-8);
+  assert.equal(a.body.length,b.body.length);
+  a.body.forEach((point,i)=>assert.ok(Math.hypot(point.x-b.body[i].x,point.y-b.body[i].y)<1e-8));
+});
+test('swept thin goal and obstacle',()=>{const r=room();r.goal={x:11,y:9,width:.01,height:2};let s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'completed');r.goal=null;r.obstacles=[{id:'wall',x:11,y:9,width:.01,height:2,boostable:false}];s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'death')});
+test('boost only from boostable surface',()=>{const r=room();r.obstacles=[{id:'rail',x:11,y:10.15,width:8,height:.3,boostable:true}];const a=createRun(r,{startingScore:95,latencyMs:0});advanceTo(a,.5);assert.ok(a.speed>defaultProfile.movement.baseSpeed);r.obstacles[0].boostable=false;const b=createRun(r,{startingScore:95,latencyMs:0});advanceTo(b,.5);assert.equal(b.speed,defaultProfile.movement.baseSpeed)});
+test('injected timing profile changes execution time',()=>{const p={...defaultProfile,timing:{...defaultProfile.timing,scheduleInput:(t:number)=>t+.4}};const s=createRun(room(),{startingScore:95,latencyMs:100},p);queueDirection(s,'down',.2);advanceTo(s,.3);assert.equal(s.direction,'right');advanceTo(s,.7);assert.equal(s.direction,'down')});
+test('point head passes with visible body overlap until centerline reaches solid obstacle',()=>{const r=room();r.obstacles=[{id:'near',x:11,y:10.02,width:1,height:2,boostable:false}];const s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result,null);assert.ok(s.head.x>11)});
+test('death position and marker coordinate are the exact obstacle boundary crossing',()=>{const r=room();r.obstacles=[{id:'wall',x:11,y:9,width:.001,height:2,boostable:false}];const s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-11)<1e-10);assert.deepEqual(s.result?.position,s.head)});
+test('room boundary is hit at the actual boundary, independent of zoom and thickness',()=>{const r=room();r.arena.width=12;const p={...defaultProfile,dimensions:{...defaultProfile.dimensions,thicknessForLength:()=>4,zoomForLength:()=>100}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,2);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-12)<1e-10)});
+test('self crossing hits the older body centerline but close parallel movement survives',()=>{const r=room();r.spawn.x=30;const s=createRun(r,{startingScore:600,latencyMs:0});s.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:12},{x:8,y:12},{x:8,y:10}];s.head={x:10,y:10};s.direction='right';advanceTo(s,1.5);assert.equal(s.result?.kind,'death');assert.equal(s.result?.detail,'self');assert.ok(Math.abs(s.head.x-12)<1e-10);
+  const t=createRun(r,{startingScore:600,latencyMs:0});t.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:10.04},{x:8,y:10.04},{x:8,y:10}];t.head={x:10,y:10};t.direction='right';advanceTo(t,.4);assert.equal(t.result,null)});
+test('active boost source follows eligible surface and clears while speed decays',()=>{const r=room();r.obstacles=[{id:'rail',x:10,y:10.15,width:2,height:.2,boostable:true}];const s=createRun(r,{startingScore:95,latencyMs:0});assert.equal(s.activeBoost?.id,'rail');advanceTo(s,1.72);assert.equal(s.activeBoost,null);assert.ok(s.speed>defaultProfile.movement.baseSpeed)});
+test('arena boundary is a boost source within the rubbing radius',()=>{const r=room();r.spawn={x:10,y:.5,direction:'right'};const s=createRun(r,{startingScore:95,latencyMs:0});assert.equal(s.activeBoost?.kind,'boundary');assert.deepEqual(s.activeBoost?.point,{x:10,y:0});r.spawn={x:10,y:10,direction:'right'};const b=createRun(r,{startingScore:95,latencyMs:0});assert.equal(b.activeBoost,null)});
+test('maximum provisional speed cannot tunnel through a thin obstacle',()=>{const r=room();r.obstacles=[{id:'thin',x:10.025,y:9,width:.0001,height:2,boostable:false}];const p={...defaultProfile,movement:{...defaultProfile.movement,baseSpeed:9.7,advanceSpeed:()=>9.7}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,1/240);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-10.025)<1e-10)});
+
+test('nearer surface accelerates faster without changing the speed ceiling',()=>{
+  const rail={id:'rail',x:8,y:10.2,width:20,height:.2,boostable:true};
+  const near=room(),far=room();near.obstacles=[rail];far.obstacles=[rail];far.spawn.y=9.6;
+  const a=createRun(near,{startingScore:95,latencyMs:0}),b=createRun(far,{startingScore:95,latencyMs:0});
   advanceTo(a,.5);advanceTo(b,.5);
   assert.ok(a.speed>b.speed);
   assert.ok(b.speed>defaultProfile.movement.baseSpeed);
   advanceTo(a,20);assert.ok(a.speed<=defaultProfile.movement.candidateHighSpeed);
 });
 test('turning preserves speed, and stepped surfaces can become the new source',()=>{
-  const r=room();r.obstacles=[{id:'first',x:8,y:11,width:4.2,height:.2,boostable:true},{id:'step',x:12.2,y:10.5,width:5,height:.2,boostable:true}];
-  const s=createRun(r,{startingLength:4.85,latencyMs:0});
+  const r=room();r.obstacles=[{id:'first',x:8,y:10.3,width:2.7,height:.2,boostable:true},{id:'step',x:10.7,y:10.2,width:5,height:.2,boostable:true}];
+  const p={...defaultProfile,timing:{...defaultProfile.timing,scheduleInput:(t:number)=>t}};
+  const s=createRun(r,{startingScore:95,latencyMs:0},p);
   assert.equal(s.activeBoost?.id,'first');
   advanceTo(s,.7);
   assert.equal(s.activeBoost?.id,'step');
@@ -33,4 +170,21 @@ test('turning preserves speed, and stepped surfaces can become the new source',(
   const speed=s.speed;queueDirection(s,'down',s.time);advanceTo(s,s.time);
   assert.equal(s.speed,speed);
   assert.equal(s.direction,'down');
+});
+
+test('reference pickups collect after the tick speed update and grow by traveled distance', () => {
+  const r=room();
+  r.food=Array.from({length:6},(_,i)=>({x:10.15+i*.01,y:10}));
+  const s=createRun(r,{startingScore:0,latencyMs:0});
+  advanceTo(s,.1);
+  assert.equal(s.referenceTick.food.length,0);
+  assert.equal(s.referenceTick.score,60);
+  assert.equal(r.food.length,6);
+  assert.ok(Math.abs(s.referenceTick.targetLength-3.8)<1e-10);
+  assert.equal(s.referenceTick.visualLength,2);
+  assert.equal(s.speed,1.5);
+  advanceTo(s,.2);
+  assert.ok(Math.abs(s.referenceTick.visualLength-2.15)<1e-10);
+  assert.ok(Math.abs(s.speed-1.512)<1e-10);
+  assert.ok(Math.abs(s.head.x-s.body.at(-1)!.x-2.15)<1e-10);
 });

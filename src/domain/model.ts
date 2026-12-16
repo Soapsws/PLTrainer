@@ -1,13 +1,13 @@
-import { provisionalGeometry } from '../physics/measurements.ts';
+import { referenceScoreForLength } from '../physics/reference.ts';
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Point = { x: number; y: number };
 export type Rect = Point & { width: number; height: number };
 export type Obstacle = Rect & { id: string; boostable: boolean };
-export type RoomDefinition = { schemaVersion: 1; name: string; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null };
-export type RunConfig = { startingLength: number; latencyMs: number };
+export type RoomDefinition = { schemaVersion: 1; name: string; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[] };
+export type RunConfig = { startingScore: number; latencyMs: number };
 export type RoomLocalState = { config: RunConfig; lastDeath: Point | null };
 export type StoredRoom = { id: string; definition: RoomDefinition; local: RoomLocalState };
-export const defaultConfig: RunConfig = { startingLength: provisionalGeometry.minimumPlayerLength, latencyMs: 0 };
+export const defaultConfig: RunConfig = { startingScore: 0, latencyMs: 0 };
 export const directions: Direction[] = ['up','down','left','right'];
 export const vector: Record<Direction, Point> = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
 export function cloneRoom(room: RoomDefinition): RoomDefinition { return structuredClone(room); }
@@ -29,6 +29,16 @@ export function validateRoom(value: unknown): RoomDefinition {
   const ids = new Set<string>();
   v.obstacles.forEach((o:any,i:number)=> { rect(o,`Obstacle ${i+1}`,v.arena); const obstacle=o as Obstacle; if (typeof obstacle.id !== 'string' || !obstacle.id || ids.has(obstacle.id)) throw new Error(`Obstacle ${i+1}: id must be unique`); if (typeof obstacle.boostable !== 'boolean') throw new Error(`Obstacle ${i+1}: boostable must be boolean`); ids.add(obstacle.id); if (contains(obstacle,v.spawn)) throw new Error('Spawn overlaps an obstacle'); });
   if (v.goal !== null) rect(v.goal,'Goal',v.arena);
+  if (v.food !== undefined) {
+    if (!Array.isArray(v.food) || v.food.length > 500) throw new Error('Food must be an array of at most 500 points');
+    for (const point of v.food) {
+      if (!point || !finite(point.x) || !finite(point.y) || point.x <= 0 || point.y <= 0 ||
+          point.x >= v.arena.width || point.y >= v.arena.height ||
+          v.obstacles.some((obstacle:Obstacle)=>contains(obstacle,point))) {
+        throw new Error('Food must be inside the arena and outside obstacles');
+      }
+    }
+  }
   // Construct the interchange shape explicitly so imported extras cannot ride along.
   return {
     schemaVersion: 1,
@@ -36,8 +46,20 @@ export function validateRoom(value: unknown): RoomDefinition {
     arena: {width:v.arena.width,height:v.arena.height},
     spawn: {x:v.spawn.x,y:v.spawn.y,direction:v.spawn.direction},
     obstacles: v.obstacles.map((o:Obstacle)=>({id:o.id,x:o.x,y:o.y,width:o.width,height:o.height,boostable:o.boostable})),
+    ...(v.food === undefined ? {} : {food: v.food.map((point:Point)=>({x:point.x,y:point.y}))}),
     goal: v.goal === null ? null : {x:v.goal.x,y:v.goal.y,width:v.goal.width,height:v.goal.height}
   };
 }
-export function validateConfig(c: RunConfig): RunConfig { if (!finite(c.startingLength) || c.startingLength < provisionalGeometry.minimumPlayerLength || c.startingLength > 200) throw new Error(`Length must be ${provisionalGeometry.minimumPlayerLength}–200 units`); if (!finite(c.latencyMs) || c.latencyMs < 0 || c.latencyMs > 1000) throw new Error('Latency must be 0–1000 ms'); return {...c}; }
+export const maxStartingScore = referenceScoreForLength(200);
+
+export function validateConfig(config: RunConfig): RunConfig {
+  const {startingScore, latencyMs} = config;
+  if (!finite(startingScore) || startingScore < 0 || startingScore > maxStartingScore) {
+    throw new Error(`Starting score must be 0–${maxStartingScore} points`);
+  }
+  if (!finite(latencyMs) || latencyMs < 0 || latencyMs > 1000) {
+    throw new Error('Latency must be 0–1000 ms');
+  }
+  return {startingScore, latencyMs};
+}
 export function roomJSON(room: RoomDefinition): string { return JSON.stringify(room,null,2)+'\n'; }
