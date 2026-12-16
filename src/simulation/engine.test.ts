@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {defaultProfile} from '../physics/profile.ts';import {advanceTo,createRun,queueDirection} from './engine.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {defaultProfile} from '../physics/profile.ts';import {advanceTo,createRun,findBoostSurface,queueDirection} from './engine.ts';
 const room=()=>{const r=newRoom();r.obstacles=[];r.goal=null;r.spawn={x:10,y:10,direction:'right'};return r};
 test('a long gap between frames allows steering afterward if the run survives', () => {
   const s = createRun(room(), {startingScore:0, latencyMs:0});
@@ -69,6 +69,19 @@ test('isolated turns execute on the key timestamp with default latency', () => {
   advanceTo(s, .101);
   assert.equal(s.direction, 'up');
   assert.ok(Math.abs(s.lastTurnAt! - .101) < 1e-9);
+});
+
+test('executed turns keep their own key timestamp even when a late input is clamped', () => {
+  const s = createRun(room(), {startingScore:0, latencyMs:0});
+  advanceTo(s,.1);
+  queueDirection(s,'down',.09);
+  queueDirection(s,'right',.105);
+  advanceTo(s,.13);
+  assert.equal(s.direction,'down');
+  assert.equal(s.lastTurnInputAt,.09);
+  advanceTo(s,.14);
+  assert.equal(s.direction,'right');
+  assert.equal(s.lastTurnInputAt,.105);
 });
 
 test('rapid U-turns queue both corners within and across physics ticks', () => {
@@ -147,7 +160,23 @@ test('room boundary is hit at the actual boundary, independent of zoom and thick
 test('self crossing hits the older body centerline but close parallel movement survives',()=>{const r=room();r.spawn.x=30;const s=createRun(r,{startingScore:600,latencyMs:0});s.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:12},{x:8,y:12},{x:8,y:10}];s.head={x:10,y:10};s.direction='right';advanceTo(s,1.5);assert.equal(s.result?.kind,'death');assert.equal(s.result?.detail,'self');assert.ok(Math.abs(s.head.x-12)<1e-10);
   const t=createRun(r,{startingScore:600,latencyMs:0});t.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:10.04},{x:8,y:10.04},{x:8,y:10}];t.head={x:10,y:10};t.direction='right';advanceTo(t,.4);assert.equal(t.result,null)});
 test('active boost source follows eligible surface and clears while speed decays',()=>{const r=room();r.obstacles=[{id:'rail',x:10,y:10.15,width:2,height:.2,boostable:true}];const s=createRun(r,{startingScore:95,latencyMs:0});assert.equal(s.activeBoost?.id,'rail');advanceTo(s,1.72);assert.equal(s.activeBoost,null);assert.ok(s.speed>defaultProfile.movement.baseSpeed)});
-test('arena boundary is a boost source within the rubbing radius',()=>{const r=room();r.spawn={x:10,y:.5,direction:'right'};const s=createRun(r,{startingScore:95,latencyMs:0});assert.equal(s.activeBoost?.kind,'boundary');assert.deepEqual(s.activeBoost?.point,{x:10,y:0});r.spawn={x:10,y:10,direction:'right'};const b=createRun(r,{startingScore:95,latencyMs:0});assert.equal(b.activeBoost,null)});
+test('following any arena border preserves base speed and shows no boost source',()=>{
+  const r = room();
+  const spawns:RoomDefinition['spawn'][] = [
+    {x:10,y:.5,direction:'right'},
+    {x:10,y:r.arena.height-.5,direction:'right'},
+    {x:.5,y:10,direction:'down'},
+    {x:r.arena.width-.5,y:10,direction:'down'},
+  ];
+  for (const spawn of spawns) {
+    const run = createRun({...r,spawn},{startingScore:95,latencyMs:0});
+    advanceTo(run,1);
+    assert.equal(run.result,null);
+    assert.equal(run.activeBoost,null);
+    assert.equal(findBoostSurface(run,Infinity),null);
+    assert.equal(run.speed,defaultProfile.movement.baseSpeed);
+  }
+});
 test('maximum provisional speed cannot tunnel through a thin obstacle',()=>{const r=room();r.obstacles=[{id:'thin',x:10.025,y:9,width:.0001,height:2,boostable:false}];const p={...defaultProfile,movement:{...defaultProfile.movement,baseSpeed:9.7,advanceSpeed:()=>9.7}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,1/240);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-10.025)<1e-10)});
 
 test('nearer surface accelerates faster without changing the speed ceiling',()=>{

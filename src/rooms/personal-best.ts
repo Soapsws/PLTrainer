@@ -1,0 +1,40 @@
+import { modeFor, type GameMode, type PersonalBest, type RoomDefinition } from '../domain/model.ts';
+import type { SimulationState } from '../simulation/engine.ts';
+import { traceAccuracy } from '../simulation/modes.ts';
+
+export function readPersonalBest(value: unknown, mode: GameMode): PersonalBest|undefined {
+  if (!value || typeof value !== 'object' || !('mode' in value) || value.mode !== mode) return;
+  if (mode === 'navigation') return {mode};
+  if (mode === 'survival' && 'seconds' in value && typeof value.seconds === 'number' &&
+    Number.isFinite(value.seconds) && value.seconds >= 0) return {mode,seconds:value.seconds};
+  if (mode === 'tracer' && 'accuracy' in value && typeof value.accuracy === 'number' &&
+    Number.isFinite(value.accuracy) && value.accuracy >= 0 && value.accuracy <= 100) return {mode,accuracy:value.accuracy};
+}
+
+export function bestAfterRun(current: PersonalBest|undefined, run: SimulationState): PersonalBest|undefined {
+  if (!run.result || run.recordedPath) return current;
+  switch (run.mode) {
+    case 'survival': {
+      const seconds = run.result.elapsed;
+      return current?.mode !== 'survival' || seconds > current.seconds ? {mode:'survival',seconds} : current;
+    }
+    case 'tracer': {
+      if (!run.trace) return current;
+      const accuracy = Math.min(100,traceAccuracy(run.trace));
+      return current?.mode !== 'tracer' || accuracy > current.accuracy ? {mode:'tracer',accuracy} : current;
+    }
+    case 'navigation':
+      return run.result.kind === 'completed' && current?.mode !== 'navigation' ? {mode:'navigation'} : current;
+    case 'freestyle':
+      return undefined;
+  }
+}
+
+export function sameCourse(a: RoomDefinition, b: RoomDefinition) {
+  const course = (room:RoomDefinition) => {
+    const mode = modeFor(room);
+    const {arena,spawn,obstacles,goal,food,trace,hotspots} = room;
+    return {mode,arena,spawn:mode==='tracer' ? undefined : spawn,obstacles,goal,food:food ?? [],trace:trace ?? [],hotspots:hotspots ?? []};
+  };
+  return JSON.stringify(course(a)) === JSON.stringify(course(b));
+}

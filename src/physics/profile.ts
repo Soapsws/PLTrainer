@@ -108,7 +108,7 @@ export const defaultProfile: PhysicsProfile = {
     maxAcceleration:0.18,
     curveExponent:1,
     decayRate:0.06,
-    boundaryBoostable:true,
+    boundaryBoostable:false,
     cornerEligible:()=>true,
     sourceAt,
     accelerationAtDistance:(distance)=>referenceRubIncrement(distance)*0.06,

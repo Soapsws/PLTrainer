@@ -1,3 +1,44 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,roomJSON,validateRoom} from './model.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {cloneRoom,gameModes,modeFor,newRoom,roomJSON,switchRoomMode,validateRoom} from './model.ts';
 test('room JSON strips unrelated fields and preserves fractional geometry',()=>{const source:any=newRoom();source.obstacles[0].x=14.125;source.runConfig={startingLength:99};source.obstacles[0].script='bad';const result=validateRoom(source);assert.equal(result.obstacles[0].x,14.125);assert.equal((result as any).runConfig,undefined);assert.equal((result.obstacles[0] as any).script,undefined);assert.deepEqual(validateRoom(JSON.parse(roomJSON(result))),result)});
 test('invalid import rejects without changing source',()=>{const source=newRoom(),before=JSON.stringify(source);source.obstacles[0].id=source.obstacles[1].id;assert.throws(()=>validateRoom(source),/unique/);assert.notEqual(JSON.stringify(source),before)});
+
+test('legacy maps default to zero countdown and fractional seconds survive JSON and mode changes',()=>{
+  const room = newRoom();
+  delete room.countdown;
+  assert.equal(validateRoom(room).countdown,0);
+  room.countdown = 2.75;
+  switchRoomMode(room,'survival');
+  assert.equal(validateRoom(JSON.parse(roomJSON(room))).countdown,2.75);
+  for (const invalid of [-1,Infinity,NaN,'3',null]) {
+    assert.throws(()=>validateRoom({...room,countdown:invalid}),/Countdown/);
+  }
+});
+
+test('each gamemode transition removes its dedicated geometry and preserves shared map data',()=>{
+  const shared = {...newRoom(),food:[{x:8,y:14}]};
+  const goal = {x:33,y:11,width:2,height:3};
+  const trace = [{x:8,y:8},{x:8,y:11}];
+  const hotspots = [{id:'test',x:8,y:9,radius:1,start:0,warning:1,active:1}];
+  for (const from of gameModes) {
+    const original = validateRoom({...shared,mode:from,goal,trace,hotspots});
+    assert.equal(original.goal !== null,from==='navigation');
+    assert.equal('trace' in original,from==='tracer');
+    assert.equal('hotspots' in original,from==='survival');
+    for (const to of gameModes) {
+      if (from===to) continue;
+      const draft = cloneRoom(original);
+      switchRoomMode(draft,to);
+      assert.equal(modeFor(draft),to);
+      assert.equal(draft.goal,null);
+      assert.equal('trace' in draft,false);
+      assert.equal(draft.hotspots?.length,to==='survival' ? 3 : undefined);
+      assert.ok(draft.hotspots?.every(spot=>spot.id!=='test') ?? true);
+      const {mode,hotspots:preplaced,...remaining} = draft;
+      assert.deepEqual(remaining,shared);
+      switchRoomMode(draft,from);
+      assert.equal(draft.goal,null);
+      assert.equal('trace' in draft,false);
+      assert.equal(draft.hotspots?.length,from==='survival' ? 3 : undefined);
+    }
+  }
+});

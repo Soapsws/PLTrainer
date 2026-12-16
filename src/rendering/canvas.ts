@@ -1,8 +1,11 @@
-import {vector,type Point,type RoomDefinition} from '../domain/model.ts';
+import {modeFor,vector,type Point,type RoomDefinition} from '../domain/model.ts';
 import type {SimulationState} from '../simulation/engine.ts';
+import type {TraceRun} from '../simulation/modes.ts';
 import { sampleHead } from './head.ts';
 import { wallHandles } from './wall-handles.ts';
 import { defaultColors, type Colors } from './colors.ts';
+import { arenaBackdrop, paintArena, paintWall } from './arena.ts';
+import { paintGoal, paintMode, paintTraceRecording, type EditorOverlay } from './modes.ts';
 export type SnakeDisplayMode = 'snake' | 'both' | 'tracer';
 
 export type Transform={scale:number;ox:number;oy:number};
@@ -39,11 +42,37 @@ function frontOfCenterline(head: Point, body: readonly Point[], remaining: numbe
 }
 
 export function fit(room:RoomDefinition,w:number,h:number,pad=25):Transform{const scale=Math.max(0.1,Math.min((w-pad*2)/room.arena.width,(h-pad*2)/room.arena.height));return {scale,ox:(w-room.arena.width*scale)/2,oy:(h-room.arena.height*scale)/2};}
+export function fitTraceReview(path:Point[], width:number, height:number, dpr:number, trace:TraceRun|null):Transform {
+  const {x,y,width:goalWidth,height:goalHeight} = trace?.endpoint ?? {...path[0],width:0,height:0};
+  let left = x, right = x+goalWidth, top = y, bottom = y+goalHeight;
+  for (const points of [trace?.points ?? [],path]) {
+    for (const point of points) {
+      left = Math.min(left,point.x);
+      right = Math.max(right,point.x);
+      top = Math.min(top,point.y);
+      bottom = Math.max(bottom,point.y);
+    }
+  }
+  const scale = Math.min(
+    Math.max(1,width-48*dpr) / Math.max(1,right-left),
+    Math.max(1,height*.72-48*dpr) / Math.max(1,bottom-top),
+  );
+  return {scale,ox:width/2-(left+right)*scale/2,oy:height/2-(top+bottom)*scale/2};
+}
 export function world(t:Transform,p:Point):Point{return{x:t.ox+p.x*t.scale,y:t.oy+p.y*t.scale};}
 export function inverse(t:Transform,p:Point):Point{return{x:(p.x-t.ox)/t.scale,y:(p.y-t.oy)/t.scale};}
-export function paint(ctx:CanvasRenderingContext2D,room:RoomDefinition,t:Transform,run?:SimulationState|null,selected?:string|null,handlePixelSize?:number,appearance?:{colors:Colors;displayMode:SnakeDisplayMode;devicePixelRatio:number}){const colors=appearance?.colors??defaultColors;const w=ctx.canvas.width,h=ctx.canvas.height;ctx.clearRect(0,0,w,h);ctx.fillStyle='#0a131a';ctx.fillRect(0,0,w,h);ctx.save();ctx.translate(t.ox,t.oy);ctx.scale(t.scale,t.scale);ctx.fillStyle='#101e27';ctx.fillRect(0,0,room.arena.width,room.arena.height);ctx.strokeStyle='#203743';ctx.lineWidth=1/t.scale;for(let x=1;x<room.arena.width;x++){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,room.arena.height);ctx.stroke()}for(let y=1;y<room.arena.height;y++){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(room.arena.width,y);ctx.stroke()}ctx.strokeStyle=colors.wallBorder;ctx.lineWidth=2/t.scale;ctx.strokeRect(0,0,room.arena.width,room.arena.height);
-if(room.goal){ctx.fillStyle='#a3edb52a';ctx.fillRect(room.goal.x,room.goal.y,room.goal.width,room.goal.height);ctx.strokeStyle='#a3edb5';ctx.lineWidth=2/t.scale;ctx.strokeRect(room.goal.x,room.goal.y,room.goal.width,room.goal.height)}
-for(const o of room.obstacles){ctx.fillStyle=colors.wall;ctx.fillRect(o.x,o.y,o.width,o.height);ctx.strokeStyle=colors.wallBorder;ctx.lineWidth=(o.id===selected?4:2)/t.scale;ctx.setLineDash(o.boostable?[]:[0.25,0.16]);ctx.strokeRect(o.x,o.y,o.width,o.height);ctx.setLineDash([])}
+export function paint(ctx:CanvasRenderingContext2D,room:RoomDefinition,t:Transform,run?:SimulationState|null,selected?:string|null,handlePixelSize?:number,appearance?:{colors:Colors;displayMode:SnakeDisplayMode;devicePixelRatio:number;editor?:EditorOverlay}){
+const colors = appearance?.colors ?? defaultColors;
+const modePixel = (appearance?.devicePixelRatio ?? 1) / t.scale;
+ctx.fillStyle = arenaBackdrop;
+ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
+ctx.save();
+ctx.translate(t.ox,t.oy);
+ctx.scale(t.scale,t.scale);
+const editor = Boolean(handlePixelSize);
+paintArena(ctx,room.arena,t,modePixel,editor,colors.wallBorder);
+if (modeFor(room)==='navigation' && room.goal) paintGoal(ctx,room.goal,modePixel);
+for (const wall of room.obstacles) paintWall(ctx,wall,colors,t,modePixel,editor,wall.id===selected);
 const selectedWall = handlePixelSize && room.obstacles.find(wall => wall.id === selected);
 if (selectedWall && handlePixelSize) {
   const pixel = handlePixelSize / t.scale;
@@ -61,6 +90,8 @@ if (selectedWall && handlePixelSize) {
     ctx.fillText(edge === 'left' || edge === 'right' ? '↔' : '↕', center.x, center.y);
   }
 }
+const traceReview = run?.result && run.trace;
+if (!traceReview) paintMode(ctx,room,run,modePixel,appearance?.editor);
 const food = run ? run.referenceTick.food : room.food;
 if (food?.length) {
   ctx.fillStyle = '#f6c874';
@@ -71,9 +102,9 @@ if (food?.length) {
   }
   ctx.fill();
 }
-if(!run){const s=room.spawn,v=vector[s.direction];ctx.fillStyle='#f6c874';ctx.beginPath();ctx.arc(s.x,s.y,0.22,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f6c874';ctx.lineWidth=2/t.scale;ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(s.x+v.x*0.9,s.y+v.y*0.9);ctx.stroke()}
+if(!run&&modeFor(room)!=='tracer'){const s=room.spawn,v=vector[s.direction];ctx.fillStyle='#f6c874';ctx.beginPath();ctx.arc(s.x,s.y,0.22,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f6c874';ctx.lineWidth=2/t.scale;ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(s.x+v.x*0.9,s.y+v.y*0.9);ctx.stroke()}
 if (run) {
-  if (run.activeBoost && !run.result) {
+  if (run.activeBoost && !run.result && run.time>0) {
     ctx.strokeStyle = 'rgba(118,240,215,0.46)';
     ctx.lineWidth = 1.5 / t.scale;
     ctx.beginPath();
@@ -118,22 +149,28 @@ if (run) {
     ctx.stroke(tip);
   }
 
+  if (traceReview) paintMode(ctx,room,run,modePixel,appearance?.editor);
+  if (run.recordedPath) paintTraceRecording(ctx,run,modePixel);
+
   if (run.result?.kind === 'death') {
     const {x,y} = run.result.position;
     const pixel = (appearance?.devicePixelRatio ?? 1) / t.scale;
-    const radius = 7 * pixel;
+    const radius = 5 * pixel;
+    ctx.save();
+    ctx.globalAlpha = 0.68;
     ctx.beginPath();
     ctx.moveTo(x-radius,y-radius);
     ctx.lineTo(x+radius,y+radius);
     ctx.moveTo(x+radius,y-radius);
     ctx.lineTo(x-radius,y+radius);
     ctx.lineCap = 'round';
-    ctx.lineWidth = 4 * pixel;
+    ctx.lineWidth = 2.75 * pixel;
     ctx.strokeStyle = '#0a131a';
     ctx.stroke();
-    ctx.lineWidth = 2 * pixel;
+    ctx.lineWidth = 1.5 * pixel;
     ctx.strokeStyle = '#ff6e7a';
     ctx.stroke();
+    ctx.restore();
   }
 }
 ctx.restore();}

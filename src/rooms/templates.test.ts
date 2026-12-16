@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultConfig } from '../domain/model.ts';
+import { defaultConfig, directionBetween } from '../domain/model.ts';
 import { defaultProfile } from '../physics/profile.ts';
 import { advanceTo, createRun, queueDirection } from '../simulation/engine.ts';
+import { hotspotPhase, traceAccuracy } from '../simulation/modes.ts';
 import { loadRooms, makeStored } from './repository.ts';
-import { mapTemplates } from './templates.ts';
+import { mapTemplates, modePracticeMaps } from './templates.ts';
 
 function practice(name: string) {
   const template = mapTemplates.find(item=>item.definition.name===name);
@@ -13,12 +14,13 @@ function practice(name: string) {
   return createRun(map.definition,map.local.config);
 }
 
-test('a fresh library includes five starter maps that begin safely', () => {
+test('a fresh library includes both mode practice maps and all earlier starter maps', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>null}});
   try {
     const maps = loadRooms();
-    assert.deepEqual(maps.map(map=>map.definition.name),mapTemplates.map(template=>template.definition.name));
+    assert.deepEqual(maps.map(map=>map.definition.name),
+      [...mapTemplates,...modePracticeMaps].map(map=>map.definition.name));
     for (const map of maps) {
       const run = createRun(map.definition,defaultConfig);
       advanceTo(run,.5);
@@ -28,6 +30,42 @@ test('a fresh library includes five starter maps that begin safely', () => {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
     else delete (globalThis as {localStorage?:Storage}).localStorage;
   }
+});
+
+test('the Tracer practice map can be followed through every switchback', () => {
+  const map = modePracticeMaps[0].definition;
+  const run = createRun(map,defaultConfig);
+  let time = 0;
+  for (let i=1; i<map.trace.length-1; i++) {
+    const [previous,corner,next] = map.trace.slice(i-1,i+2);
+    time += Math.hypot(corner.x-previous.x,corner.y-previous.y) / run.speed;
+    queueDirection(run,directionBetween(corner,next),time);
+  }
+  advanceTo(run,20);
+  assert.equal(run.result?.kind,'completed');
+  assert.ok(traceAccuracy(run.trace!) > 99.99);
+});
+
+test('the Survival practice map shows staggered overlapping warnings and allows escape', () => {
+  const map = modePracticeMaps[1].definition;
+  const [north,east,south] = map.hotspots;
+  const fills = [north,east,south].map(spot=>{
+    const phase = hotspotPhase(spot,4.8);
+    assert.equal(phase.kind,'warning');
+    return phase.progress;
+  });
+  assert.equal(new Set(fills).size,3);
+  assert.ok(Math.max(Math.abs(north.x-east.x),Math.abs(north.y-east.y)) < north.radius*fills[0]+east.radius*fills[1]);
+  const straight = createRun(map,defaultConfig);
+  advanceTo(straight,4);
+  assert.equal(Boolean(straight.result),false);
+  advanceTo(straight,7);
+  assert.equal(straight.result?.detail,'hotspot');
+  const escape = createRun(map,defaultConfig);
+  queueDirection(escape,'up',2);
+  queueDirection(escape,'right',6);
+  advanceTo(escape,10);
+  assert.equal(escape.result,null);
 });
 
 test('boost straight gives room to accelerate and then decay beyond the wall', () => {

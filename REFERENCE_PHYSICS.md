@@ -22,11 +22,11 @@ The trainer enforces a 30 ms floor between executed corners. A direct opposite
 input is rejected against the latest accepted heading. A rapid U-turn queues
 two perpendicular inputs and executes them as distinct right-angle corners.
 
-Practice rooms supply authored spawns, starting bodies, placed food,
-boostable obstacle edges, and boostable boundaries. Starting bodies fill the
+Practice rooms supply authored spawns, starting bodies, placed food, and
+boostable obstacle edges. Arena boundaries are collision surfaces. Starting bodies fill the
 clear space behind the spawn up to the configured length. If that space is too
 short, the tail stays anchored while the body grows with the head’s travel. Dalrae rubs against other
-snakes. The trainer applies that distance and speed model to room edges. The
+snakes. The trainer applies that distance and speed model to boostable obstacle edges. The
 trainer stops at swept obstacle, arena, body, or goal contact and records the
 contact point. Dalrae's server samples barriers and boundaries and delays
 collision confirmation for multiplayer reconciliation. The trainer uses its

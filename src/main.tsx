@@ -1,10 +1,17 @@
 let startupError='';
 import React,{useEffect,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
-import{cloneRoom,defaultConfig,directions,maxStartingScore,newRoom,roomJSON,validateConfig,validateRoom,type Direction,type Obstacle,type Point,type Rect,type RoomDefinition,type RunConfig,type StoredRoom}from'./domain/model.ts';
-import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{defaultProfile}from'./physics/profile.ts';import{advanceTo,createRun,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
+import{cloneRoom,defaultConfig,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxStartingScore,newRoom,roomJSON,switchRoomMode,validateConfig,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type RunConfig,type StoredRoom}from'./domain/model.ts';
+import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{defaultProfile}from'./physics/profile.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
 import { defaultColors, loadColors, saveColors, type Colors } from './rendering/colors.ts';
-const button=(label:string,fn:()=>void,cls='')=><button className={cls} onClick={fn}>{label}</button>;
+import {useModeTools} from './editor/mode-tools.tsx';
+import {traceReviewColors,type EditorOverlay} from './rendering/modes.ts';
+import {traceAccuracy} from './simulation/modes.ts';
+import {bestAfterRun,sameCourse} from './rooms/personal-best.ts';
+const button = (label:string, fn:()=>void, cls='', shortcut?:string) =>
+  <button type="button" className={cls} aria-keyshortcuts={shortcut} onClick={fn}>
+    {label}{shortcut && <> <em>({shortcut})</em></>}
+  </button>;
 const displayModeLabels: Record<SnakeDisplayMode,string> = {
   snake:'Snake',
   both:'Snake + Tracer',
@@ -14,21 +21,24 @@ const displayModeLabels: Record<SnakeDisplayMode,string> = {
 const nextDisplayMode = (mode:SnakeDisplayMode):SnakeDisplayMode =>
   mode === 'snake' ? 'both' : mode === 'both' ? 'tracer' : 'snake';
 
-function CanvasView({room,run,selected,onPointer,drawRef,resetViewRef,displayMode='snake',colors=defaultColors}:{
+function CanvasView({room,run,selected,onPointer,drawRef,resetViewRef,allowNavigation=false,displayMode='snake',colors=defaultColors,editorOverlay}:{
   room:RoomDefinition;run?:SimulationState|null;selected?:string|null;
   onPointer?:(p:Point,kind:'down'|'move'|'up',worldPerPixel:number)=>string|void;
   drawRef?:React.RefObject<(()=>void)|null>;
   resetViewRef?:React.RefObject<(()=>void)|null>;
+  allowNavigation?:boolean;
   displayMode?:SnakeDisplayMode;
   colors?:Colors;
+  editorOverlay?:EditorOverlay;
 }){
   const ref=useRef<HTMLCanvasElement>(null);
   const tr=useRef<Transform>(fit(room,800,500));
   const editable = Boolean(onPointer);
-  const navigable = Boolean(resetViewRef && (!run || run.result));
+  const navigationEnabled = allowNavigation || Boolean(resetViewRef);
+  const navigable = navigationEnabled && (!run || Boolean(run.result));
   const view = useRef({zoom:1,x:0,y:0});
   const pointerDrag = useRef<{id:number; pan?:{clientX:number;clientY:number;x:number;y:number}}|null>(null);
-  const appearanceRef = useRef({displayMode,colors});
+  const appearanceRef = useRef({displayMode,colors,editor:editorOverlay});
   const redrawRef = useRef<(()=>void)|null>(null);
   useEffect(()=>{
     view.current = {zoom:1,x:0,y:0};
@@ -45,7 +55,10 @@ function CanvasView({room,run,selected,onPointer,drawRef,resetViewRef,displayMod
       const w=Math.round(box.width*dpr),h=Math.round(box.height*dpr);
       if(c.width!==w||c.height!==h){c.width=w;c.height=h}
       let t = fit(room, w, h, 25 * dpr);
-      if (run) {
+      const reviewPath = run?.recordedPath ?? run?.trace?.traveledPath;
+      if (run?.result && reviewPath) {
+        t = fitTraceReview(reviewPath,w,h,dpr,run.trace);
+      } else if (run) {
         const length = run.referenceTick.targetLength;
         const zoomForLength = run.profile.dimensions.zoomForLength;
         const targetZoom = zoomForLength(length, nominalViewport);
@@ -66,7 +79,7 @@ function CanvasView({room,run,selected,onPointer,drawRef,resetViewRef,displayMod
           oy: Math.floor(h / 2) + .5 - run.head.y * scale,
         };
       }
-      if (resetViewRef && (!run || run.result)) {
+      if (navigationEnabled && (!run || run.result)) {
         const {zoom,x,y} = view.current;
         t = {
           scale: t.scale * zoom,
@@ -102,8 +115,8 @@ function CanvasView({room,run,selected,onPointer,drawRef,resetViewRef,displayMod
         view.current = {zoom:1,x:0,y:0};
         draw();
       };
-      c.addEventListener('wheel',wheel,{passive:false});
     }
+    if(navigationEnabled)c.addEventListener('wheel',wheel,{passive:false});
     redrawRef.current=draw;
     if(run&&drawRef)drawRef.current=draw;
     draw();
@@ -113,16 +126,14 @@ function CanvasView({room,run,selected,onPointer,drawRef,resetViewRef,displayMod
       observer.disconnect();
       redrawRef.current=null;
       if(drawRef?.current===draw)drawRef.current=null;
-      if(resetViewRef){
-        resetViewRef.current=null;
-        c.removeEventListener('wheel',wheel);
-      }
+      if(resetViewRef)resetViewRef.current=null;
+      if(navigationEnabled)c.removeEventListener('wheel',wheel);
     };
-  },[room,run,selected,drawRef,editable,resetViewRef]);
+  },[room,run,selected,drawRef,editable,resetViewRef,navigationEnabled]);
   useEffect(()=>{
-    appearanceRef.current={displayMode,colors};
+    appearanceRef.current={displayMode,colors,editor:editorOverlay};
     redrawRef.current?.();
-  },[displayMode,colors]);
+  },[displayMode,colors,editorOverlay]);
   const pointer = (event: React.PointerEvent<HTMLCanvasElement>, kind: 'down'|'move'|'up') => {
     if ((!onPointer && !navigable) || !event.isPrimary) return;
     const canvas = event.currentTarget;
@@ -259,7 +270,72 @@ function wallResizeCursor(edge: WallEdge) {
   return edge === 'left' || edge === 'right' ? 'ew-resize' : 'ns-resize';
 }
 
-function Editor({stored,colors,onSave,onCancel}:{stored:StoredRoom;colors:Colors;onSave:(d:RoomDefinition)=>void;onCancel:()=>void}){const[draft,setDraft]=useState(()=>cloneRoom(stored.definition)),[sel,setSel]=useState<string|null>(null),[mode,setMode]=useState<'visual'|'json'>('visual'),[json,setJson]=useState(roomJSON(stored.definition)),[error,setError]=useState(''),drag=useRef<EditorDrag|null>(null);const change=(f:(r:RoomDefinition)=>void)=>setDraft(prev=>{const next=cloneRoom(prev);f(next);return next});const selected=draft.obstacles.find(o=>o.id===sel);const setNum=(scope:'arena'|'spawn'|'goal'|'obstacle',key:string,n:number)=>change(r=>{const obj:any=scope==='obstacle'?r.obstacles.find(o=>o.id===sel):(r as any)[scope];if(obj)obj[key]=n});const beginJSON=()=>{setJson(roomJSON(draft));setMode('json');setError('')};const applyJSON=()=>{try{const d=validateRoom(JSON.parse(json));setDraft(d);setMode('visual');setError('')}catch(e){setError((e as Error).message)}};const resetViewRef=useRef<(()=>void)|null>(null);const onPointer = (point: Point, kind: 'down' | 'move' | 'up', worldPerPixel: number) => {
+function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
+  draft:RoomDefinition;next:GameMode;onCancel:()=>void;onConfirm:()=>void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const mode = modeFor(draft);
+  const vertices = draft.trace?.length ?? 0;
+  const hotspots = draft.hotspots?.length ?? 0;
+  const removal = {
+    freestyle:null,
+    navigation:draft.goal ? 'The navigation goal will be removed.' : null,
+    tracer:vertices ? `The target trace (${vertices} ${vertices===1 ? 'vertex' : 'vertices'}) will be removed.` : null,
+    survival:hotspots ? `${hotspots} ${hotspots===1 ? 'hotspot' : 'hotspots'} will be removed.` : null,
+  }[mode];
+  useEffect(()=>{ref.current?.showModal()},[]);
+  return <dialog ref={ref} className="modal appearance" aria-labelledby="change-mode-title"
+    onCancel={event=>{event.preventDefault();onCancel()}}>
+    <h2 id="change-mode-title">Switch to {gameModeNames[next]}?</h2>
+    {removal && <p>{removal}</p>}
+    <p>The saved map updates when you select Save map.</p>
+    <div className="actions">
+      <button type="button" autoFocus onClick={onCancel}>Cancel</button>
+      {button('Switch mode',onConfirm,removal ? 'danger' : 'primary')}
+    </div>
+  </dialog>;
+}
+
+type StartTraceRecording = (draft:RoomDefinition, apply:(points:Point[])=>void)=>void;
+
+function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
+  stored:StoredRoom;colors:Colors;onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
+}){const[draft,setDraft]=useState(()=>cloneRoom(stored.definition)),[sel,setSel]=useState<string|null>(null),[mode,setMode]=useState<'visual'|'json'>('visual'),[json,setJson]=useState(roomJSON(stored.definition)),[error,setError]=useState(''),drag=useRef<EditorDrag|null>(null);const change=(f:(r:RoomDefinition)=>void)=>setDraft(prev=>{const next=cloneRoom(prev);f(next);return next});const selected=draft.obstacles.find(o=>o.id===sel);const setNum=(scope:'arena'|'spawn'|'goal'|'obstacle',key:string,n:number)=>change(r=>{const obj:any=scope==='obstacle'?r.obstacles.find(o=>o.id===sel):(r as any)[scope];if(obj)obj[key]=n});const tools = useModeTools(draft,change,mode==='visual');
+  const gameMode = modeFor(draft);
+  const beginJSON=()=>{tools.reset();setJson(roomJSON(draft));setMode('json');setError('')};
+  const [pendingMode,setPendingMode] = useState<{mode:GameMode; definition?:RoomDefinition}|null>(null);
+  const applyDefinition = (definition:RoomDefinition) => {
+    tools.reset();
+    drag.current = null;
+    setDraft(definition);
+    setMode('visual');
+    setError('');
+  };
+  const applyJSON = () => {
+    try {
+      const definition = validateRoom(JSON.parse(json));
+      const targetMode = modeFor(definition);
+      if (targetMode !== gameMode) setPendingMode({mode:targetMode,definition});
+      else applyDefinition(definition);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const confirmModeChange = () => {
+    if (!pendingMode) return;
+    if (pendingMode.definition) applyDefinition(pendingMode.definition);
+    else {
+      tools.reset();
+      drag.current = null;
+      change(room=>switchRoomMode(room,pendingMode.mode));
+      setError('');
+    }
+    setPendingMode(null);
+  };
+  const onPointer = (point: Point, kind: 'down' | 'move' | 'up', worldPerPixel: number) => {
+    const toolCursor = tools.pointer(point,kind,worldPerPixel);
+    if (toolCursor !== undefined) return toolCursor;
+
     if (kind === 'up') {
       drag.current = null;
       return;
@@ -279,14 +355,14 @@ function Editor({stored,colors,onSave,onCancel}:{stored:StoredRoom;colors:Colors
         drag.current = {kind:corner ? 'wall-corner' : 'wall-move', start, original:{...wall}};
         return corner ? 'nwse-resize' : 'move';
       }
-      if (draft.goal && containsPoint(draft.goal, point)) {
+      if (gameMode === 'navigation' && draft.goal && containsPoint(draft.goal, point)) {
         const corner = nearBottomRight(draft.goal, point, worldPerPixel);
         drag.current = {kind:corner ? 'goal-resize' : 'goal-move', start, original:{...draft.goal}};
         setSel(null);
         return corner ? 'nwse-resize' : 'move';
       }
       setSel(null);
-      if (Math.hypot(point.x - draft.spawn.x, point.y - draft.spawn.y) < 12 * worldPerPixel) {
+      if (gameMode !== 'tracer' && Math.hypot(point.x - draft.spawn.x, point.y - draft.spawn.y) < 12 * worldPerPixel) {
         drag.current = {kind:'spawn', start, original:{...draft.spawn}};
         return 'move';
       }
@@ -337,22 +413,170 @@ function Editor({stored,colors,onSave,onCancel}:{stored:StoredRoom;colors:Colors
     if (active.kind === 'wall-edge') return wallResizeCursor(active.edge);
     return active.kind === 'wall-corner' || active.kind === 'goal-resize' ? 'nwse-resize' : 'move';
   };
-  const save=()=>{try{onSave(validateRoom(draft))}catch(e){setError((e as Error).message)}};const cancel=()=>{if(JSON.stringify(draft)!==JSON.stringify(stored.definition)&&!confirm('Discard unsaved map edits?'))return;onCancel()};return <div className="screen editor"><header><h1>Edit {draft.name}</h1><div className="actions">{button('Cancel',cancel)}{button('Save map',save,'primary')}</div></header><div className="editor-main"><section className="map-panel"><CanvasView room={draft} colors={colors} selected={sel} resetViewRef={resetViewRef} onPointer={mode==='visual'?onPointer:undefined}/>
-          <div className="map-caption"><span>Scroll to zoom · drag empty space to pan</span>{button('Fit map',()=>resetViewRef.current?.())}</div></section><aside className="inspector"><div className="tabs">{button('Visual',()=>setMode('visual'),mode==='visual'?'active':'')}{button('JSON',beginJSON,mode==='json'?'active':'')}</div>{mode==='json'?<><textarea className="jsonbox" value={json} onChange={e=>setJson(e.target.value)} spellCheck={false}/>{button('Apply JSON to draft',applyJSON,'primary')}</>:<><label>Map name<input value={draft.name} onChange={e=>change(r=>{r.name=e.target.value})}/></label><h3>Arena</h3><div className="field-grid">{(['width','height'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={draft.arena[k]} onChange={e=>setNum('arena',k,Number(e.target.value))}/></label>)}</div><h3>Spawn</h3><div className="field-grid">{(['x','y'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={draft.spawn[k]} onChange={e=>setNum('spawn',k,Number(e.target.value))}/></label>)}</div><label>Direction<select value={draft.spawn.direction} onChange={e=>change(r=>{r.spawn.direction=e.target.value as Direction})}>{directions.map(d=><option key={d}>{d}</option>)}</select></label><h3>Goal</h3>{draft.goal?<><RectFields value={draft.goal} onChange={(k,n)=>setNum('goal',k,n)}/>{button('Remove goal',()=>change(r=>{r.goal=null}))}</>:button('Add goal',()=>change(r=>{r.goal={x:Math.max(1,r.arena.width-6),y:Math.max(1,r.arena.height/2-2),width:2,height:4}}))}<h3>Walls</h3>{button('Add wall',()=>{const id=crypto.randomUUID();change(r=>r.obstacles.push({id,x:Math.max(1,r.arena.width/2-1),y:Math.max(1,r.arena.height/2-2),width:2,height:4,boostable:true}));setSel(id)},'primary')}{selected&&<div className="selected"><h4>Selected wall</h4><RectFields value={selected} onChange={(k,n)=>setNum('obstacle',k,n)}/><label className="check"><input type="checkbox" checked={selected.boostable} onChange={e=>change(r=>{r.obstacles.find(o=>o.id===sel)!.boostable=e.target.checked})}/> Boostable edges</label>{button('Delete wall',()=>{change(r=>{r.obstacles=r.obstacles.filter(o=>o.id!==sel)});setSel(null)})}</div>}</>}{error&&<p className="error">{error}</p>}</aside></div></div>}
+  const save=()=>{try{onSave(validateRoom(draft))}catch(e){setError((e as Error).message)}};const cancel=()=>{if(JSON.stringify(draft)!==JSON.stringify(stored.definition)&&!confirm('Discard unsaved map edits?'))return;onCancel()};return <div className="screen editor">
+    <header>
+      <h1>Edit {draft.name}</h1>
+      <div className="actions">{button('Cancel',cancel)}{button('Save map',save,'primary')}</div>
+    </header>
+    <div className="editor-main">
+      <section className="map-panel">
+        <CanvasView room={draft} colors={colors} selected={sel} allowNavigation editorOverlay={tools.overlay} onPointer={mode==='visual'?onPointer:undefined}/>
+        <div className="map-caption">Scroll to zoom · drag empty space to pan</div>
+      </section>
+      <aside className="inspector">
+        <div className="tabs">{button('Visual',()=>setMode('visual'),mode==='visual'?'active':'')}{button('JSON',beginJSON,mode==='json'?'active':'')}</div>
+        {mode==='json' ? <>
+          <textarea className="jsonbox" aria-label="Map JSON" value={json} onChange={e=>setJson(e.target.value)} spellCheck={false}/>
+          {button('Apply JSON to draft',applyJSON,'primary')}
+        </> : <>
+          <label>Map name<input value={draft.name} onChange={e=>change(r=>{r.name=e.target.value})}/></label>
+          <label>Countdown <span>seconds</span>
+            <input type="number" min="0" step="any" value={draft.countdown ?? 0}
+              onChange={e=>change(r=>{r.countdown=Number(e.currentTarget.value)})}/>
+          </label>
+          {stored.local.personalBest && !sameCourse(stored.definition,draft) &&
+            <p className="note">Saving this course change resets its personal best.</p>}
+          <label>Gamemode<select value={gameMode} onChange={e=>{
+            const selectedMode = e.currentTarget.value as GameMode;
+            if (selectedMode !== gameMode) setPendingMode({mode:selectedMode});
+          }}>{gameModes.map(value=><option key={value} value={value}>{gameModeNames[value]}</option>)}</select></label>
+          {tools.controls}
+          {gameMode==='tracer' && button('Play to Create Trace',()=>{
+            tools.reset();
+            onRecordTrace(draft,points=>change(room=>{room.trace=points}));
+          })}
+          <h3>Arena</h3>
+          <div className="field-grid">{(['width','height'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={draft.arena[k]} onChange={e=>setNum('arena',k,Number(e.target.value))}/></label>)}</div>
+          <h3>{gameMode==='tracer' ? 'Shared spawn' : 'Spawn'}</h3>
+          {gameMode==='tracer' && <p className="note">Recording starts here. When playing a finished trace, you start at its first vertex.</p>}
+            <div className="field-grid">{(['x','y'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={draft.spawn[k]} onChange={e=>setNum('spawn',k,Number(e.target.value))}/></label>)}</div>
+            <label>Direction<select value={draft.spawn.direction} onChange={e=>change(r=>{r.spawn.direction=e.target.value as Direction})}>{directions.map(d=><option key={d}>{d}</option>)}</select></label>
+          {gameMode==='navigation' && <>
+            <h3>Goal</h3>
+            {draft.goal ? <>
+              <RectFields value={draft.goal} onChange={(k,n)=>setNum('goal',k,n)}/>
+              {button('Remove goal',()=>change(r=>{r.goal=null}))}
+            </> : button('Add goal',()=>change(r=>{
+              r.goal={x:r.arena.width*.8,y:r.arena.height*.4,width:r.arena.width*.08,height:r.arena.height*.2};
+            }))}
+          </>}
+          <h3>Walls</h3>
+          {button('Add wall',()=>{
+            const id=crypto.randomUUID();
+            change(r=>r.obstacles.push({id,x:Math.max(1,r.arena.width/2-1),y:Math.max(1,r.arena.height/2-2),width:2,height:4,boostable:true}));
+            setSel(id);
+          },'primary')}
+          {selected&&<div className="selected">
+            <h4>Selected wall</h4>
+            <RectFields value={selected} onChange={(k,n)=>setNum('obstacle',k,n)}/>
+            <label className="check"><input type="checkbox" checked={selected.boostable} onChange={e=>change(r=>{r.obstacles.find(o=>o.id===sel)!.boostable=e.target.checked})}/> Boostable edges</label>
+            {button('Delete wall',()=>{change(r=>{r.obstacles=r.obstacles.filter(o=>o.id!==sel)});setSel(null)})}
+          </div>}
+        </>}
+        {error&&<p className="error">{error}</p>}
+      </aside>
+    </div>
+    {pendingMode && <ModeChangeDialog draft={draft} next={pendingMode.mode}
+      onCancel={()=>setPendingMode(null)} onConfirm={confirmModeChange}/>}
+  </div>;
+}
 function RectFields({value,onChange}:{value:Rect;onChange:(k:keyof Rect,n:number)=>void}){return <div className="field-grid">{(['x','y','width','height'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={value[k]} onChange={e=>onChange(k,Number(e.target.value))}/></label>)}</div>}
-function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'settings'|'import'|'appearance'|'json'|'delete'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[run,setRun]=useState<SimulationState|null>(null),[time,setTime]=useState(0),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[colors,setColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const chosen=rooms.find(r=>r.id===(selectedId??rooms[0]?.id))??null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null),resetPreviewRef=useRef<(()=>void)|null>(null);const start = (map:StoredRoom|null = chosen) => {
+const turnSampleLimit = 20;
+type FrameDiagnostics = {fps:number|null; turnDelaysMs:number[]};
+
+function Diagnostics({run,metrics,open,onClose}:{
+  run:SimulationState;
+  metrics:FrameDiagnostics;
+  open:boolean;
+  onClose:()=>void;
+}){
+  const surface = open ? run.activeBoost ?? findBoostSurface(run, Infinity) : null;
+  const surfaceBoost = !run.result && run.time > 0 && run.activeBoost !== null;
+  const foodBoost = !run.result && run.referenceTick.foodBoostActive;
+  const boost = surfaceBoost ? (foodBoost ? 'Surface + food combo' : 'Surface') : foodBoost ? 'Food combo' : 'Off';
+  const delays = metrics.turnDelaysMs;
+  const count = delays.length;
+  const formatDelay = (delay?:number) => delay === undefined ? '—' : `${delay.toFixed(1)} ms`;
+  const average = count ? delays.reduce((sum,delay)=>sum+delay,0) / count : undefined;
+  return <section className="game-diagnostics" id="game-diagnostics" aria-labelledby="diagnostics-title" hidden={!open}>
+    <div className="diagnostics-heading">
+      <h2 id="diagnostics-title">Diagnostics</h2>
+      {button('Close',onClose,'','I')}
+    </div>
+    <dl>
+      <dt>Speed</dt><dd>{run.speed.toFixed(2)} units/s</dd>
+      <dt>Boosting</dt><dd>{boost}</dd>
+      <dt>Boost surface distance</dt><dd>{surface ? `${surface.distance.toFixed(3)} units` : '—'}</dd>
+      <dt>FPS</dt><dd>{metrics.fps === null ? '—' : Math.round(metrics.fps)}</dd>
+      <dt title="From the browser key event to the first canvas draw showing the turn.">Keypress to turn</dt>
+      <dd>{formatDelay(delays.at(-1))}</dd>
+      <dt>Average ({count}/{turnSampleLimit} turns)</dt><dd>{formatDelay(average)}</dd>
+      <dt>Min / max</dt><dd>{count ? `${formatDelay(Math.min(...delays))} / ${formatDelay(Math.max(...delays))}` : '—'}</dd>
+    </dl>
+  </section>;
+}
+
+type TraceRecordingSession = {run:SimulationState; apply:(points:Point[])=>void};
+
+function personalBestSummary(map:StoredRoom) {
+  const best = map.local.personalBest;
+  switch (modeFor(map.definition)) {
+    case 'survival': return {label:'Best time',value:best?.mode==='survival' ? `${best.seconds.toFixed(2)} s` : '—'};
+    case 'tracer': return {label:'Best accuracy',value:best?.mode==='tracer' ? `${best.accuracy.toFixed(1)}%` : '—'};
+    case 'navigation': return {label:'Verification',value:best?.mode==='navigation' ? 'Verified' : 'Not verified'};
+    case 'freestyle': return null;
+  }
+}
+
+function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'settings'|'import'|'appearance'|'json'|'delete'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[colors,setColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
+const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
+const chosenBest = chosen && personalBestSummary(chosen);
+const run = recording?.run ?? gameRun;
+const playing = screen==='game' || recording!==null;
+const [countdownRemaining,setCountdownRemaining] = useState(0);
+const frameDiagnostics = useRef<FrameDiagnostics>({fps:null,turnDelaysMs:[]});
+const resetRunClock = (next:SimulationState) => {
+  const countdown = next.room.countdown ?? 0;
+  baseTimeRef.current = performance.now()/1000 + countdown;
+  setCountdownRemaining(Math.ceil(countdown));
+  setTime(0);
+  frameDiagnostics.current = {fps:null,turnDelaysMs:[]};
+  setDiagnosticsOpen(false);
+  setMessage('');
+};
+const start = (map:StoredRoom|null = chosen) => {
   if (!map) return;
   try {
     const next = createRun(map.definition,map.local.config);
     setSelectedId(map.id);
-    baseTimeRef.current = performance.now()/1000;
+    resetRunClock(next);
     setRun(next);
-    setTime(0);
     setScreen('game');
-    setMessage('');
   } catch (error) {
     setMessage((error as Error).message);
   }
+};
+const startRecording:StartTraceRecording = (draft,apply) => {
+  if (!chosen) return;
+  try {
+    const next = createTraceRecording(draft,chosen.local.config);
+    resetRunClock(next);
+    setRecording({run:next,apply});
+  } catch (error) {
+    setMessage((error as Error).message);
+  }
+};
+const closeRecording = () => {
+  setRecording(null);
+  setDiagnosticsOpen(false);
+};
+const recordingPoints = recording?.run.recordedPath ?? [];
+const canConfirmTrace = recording?.run.result?.kind === 'completed' &&
+  recordingPoints.length >= 2 && recordingPoints.length <= maxTraceVertices;
+const confirmRecording = () => {
+  if (!recording || !canConfirmTrace) return;
+  recording.apply(recordingPoints.map(point=>({...point})));
+  closeRecording();
 };
 const openEditor = (map:StoredRoom|null = chosen) => {
   if (!map) return;
@@ -360,11 +584,35 @@ const openEditor = (map:StoredRoom|null = chosen) => {
   setReturnScreen(screen==='game' ? 'game' : 'home');
   setScreen('editor');
 };
-const finish=(s:SimulationState)=>{setTime(s.time);if(s.result?.kind==='death'&&chosen){update({...chosen,local:{...chosen.local,lastDeath:{...s.result.position}}})}};useEffect(() => {
-  if (screen !== 'game' || !run || run.result) return;
+const finish = (s:SimulationState) => {
+  setTime(s.time);
+  if (s.recordedPath) {
+    setRecording(current=>current?.run===s ? {...current} : current);
+    return;
+  }
+  if (!chosen || !s.result || !sameCourse(chosen.definition,s.room)) return;
+  const personalBest = bestAfterRun(chosen.local.personalBest,s);
+  if (s.result.kind!=='death' && personalBest===chosen.local.personalBest) return;
+  const lastDeath = s.result.kind==='death' ? {...s.result.position} : chosen.local.lastDeath;
+  update({...chosen,local:{...chosen.local,lastDeath,personalBest}});
+};
+const finishRecording = (timestamp = performance.now()) => {
+  const elapsed = timestamp/1000-baseTimeRef.current;
+  if (!recording || recording.run.result || elapsed < 0) return;
+  endTraceRecording(recording.run,elapsed);
+  paintRunRef.current?.();
+  frameDiagnostics.current.fps = null;
+  finish(recording.run);
+};
+useEffect(() => {
+  if (!playing || !run || run.result) return;
 
   const startedAt = baseTimeRef.current;
+  let remaining = Math.ceil(run.room.countdown ?? 0);
   let lastUi = performance.now();
+  let fpsStart: number | null = null;
+  let frameCount = 0;
+  let sampledTurnAt = run.lastTurnAt;
   let frame: number | undefined;
   let timer: number | undefined;
 
@@ -374,15 +622,50 @@ const finish=(s:SimulationState)=>{setTime(s.time);if(s.result?.kind==='death'&&
     frame = timer = undefined;
   };
 
-  const tick = () => {
+  const tick = (frameTime?:number) => {
     cancelScheduledTick();
     if (run.result) return;
     const now = performance.now();
+    const elapsed = now / 1000 - startedAt;
+    const secondsLeft = Math.max(0,Math.ceil(-elapsed));
+    if (secondsLeft !== remaining) {
+      remaining = secondsLeft;
+      setCountdownRemaining(remaining);
+    }
+    if (elapsed < 0) {
+      scheduleTick();
+      return;
+    }
     // Timers can be throttled in hidden tabs. Advance by the full elapsed
     // time so the simulator still sweeps the path and finds any collision.
-    advanceTo(run, now / 1000 - startedAt);
-    if (!document.hidden) paintRunRef.current?.();
+    advanceTo(run,elapsed);
+    const paint = document.hidden ? null : paintRunRef.current;
+    if (paint) paint();
+    if (paint && frameTime !== undefined) {
+      if (fpsStart === null) fpsStart = frameTime;
+      else {
+        frameCount++;
+        const elapsed = frameTime - fpsStart;
+        if (elapsed >= 500) {
+          frameDiagnostics.current.fps = 1000 * frameCount / elapsed;
+          fpsStart = frameTime;
+          frameCount = 0;
+        }
+      }
+
+      if (run.lastTurnAt !== sampledTurnAt && run.lastTurnInputAt !== null &&
+          run.distanceTravelled > run.lastTurnDistance + 1e-10) {
+        const delays = frameDiagnostics.current.turnDelaysMs;
+        if (delays.length === turnSampleLimit) delays.shift();
+        delays.push(Math.max(0, performance.now() - (startedAt + run.lastTurnInputAt) * 1000));
+        sampledTurnAt = run.lastTurnAt;
+      }
+    } else if (frameTime === undefined) {
+      // Skip turns during hidden-tab catch-up when no animation frame showed them.
+      sampledTurnAt = run.lastTurnAt;
+    }
     if (run.result) {
+      frameDiagnostics.current.fps = null;
       finish(run);
       return;
     }
@@ -399,6 +682,9 @@ const finish=(s:SimulationState)=>{setTime(s.time);if(s.result?.kind==='death'&&
   }
 
   const visibilityChanged = () => {
+    fpsStart = null;
+    frameCount = 0;
+    frameDiagnostics.current.fps = null;
     // A collision may already have been recorded by a hidden-tab tick.
     if (run.result) {
       if (!document.hidden) paintRunRef.current?.();
@@ -414,7 +700,54 @@ const finish=(s:SimulationState)=>{setTime(s.time);if(s.result?.kind==='death'&&
     cancelScheduledTick();
     document.removeEventListener('visibilitychange', visibilityChanged);
   };
-},[screen,run]);useEffect(()=>{const key=(e:KeyboardEvent)=>{if(screen!=='game'||modal||!run)return;const target=e.target as HTMLElement;if(target.closest('input,textarea,select,[contenteditable=true]'))return;if(e.code==='KeyT'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();if(!e.repeat)setDisplayMode(nextDisplayMode);return}const map:Record<string,Direction>={ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right'};if(!run.result&&map[e.code]){e.preventDefault();if(!e.repeat)queueDirection(run,map[e.code],Math.max(run.time,e.timeStamp/1000-baseTimeRef.current));return}if(e.code==='KeyO'){e.preventDefault();setScreen('home');return}if(run.result){if(e.code==='Enter'){e.preventDefault();start()}else if(e.code==='KeyE'){e.preventDefault();openEditor()}else if(e.code==='KeyC'){e.preventDefault();setModal('settings')}}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[screen,modal,run,chosen]);const importRoom=(text:string)=>{try{const r=makeStored(validateRoom(JSON.parse(text))),next=[...rooms,r];if(save(next)){setSelectedId(r.id);setModal(null);setImportText('');setMessage('Map imported')}}catch(e){setMessage((e as Error).message)}};const actionMap = rooms.find(map=>map.id===actionMapId);
+},[playing,run]);
+useEffect(()=>{
+  const key = (e:KeyboardEvent) => {
+    if (!playing || modal || !run) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('input,textarea,select,[contenteditable=true]')) return;
+    if (recording && !run.result && e.code==='Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      if (!e.repeat) finishRecording(e.timeStamp);
+      return;
+    }
+    if (e.code==='KeyT' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      if (!e.repeat) setDisplayMode(nextDisplayMode);
+      return;
+    }
+    if (e.code==='KeyC' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      if (!e.repeat) setModal('appearance');
+      return;
+    }
+    if (e.code==='KeyI' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      if (!e.repeat) setDiagnosticsOpen(open=>!open);
+      return;
+    }
+    const map:Record<string,Direction> = {ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right'};
+    if (!run.result && map[e.code]) {
+      e.preventDefault();
+      const elapsed = e.timeStamp/1000-baseTimeRef.current;
+      if (!e.repeat && elapsed >= 0) queueDirection(run,map[e.code],elapsed);
+      return;
+    }
+    if (recording) return;
+    if (e.code==='KeyO') {
+      e.preventDefault();
+      setScreen('home');
+      return;
+    }
+    if (run.result) {
+      if (e.code==='Enter') { e.preventDefault(); start(); }
+      else if (e.code==='KeyE') { e.preventDefault(); openEditor(); }
+    }
+  };
+  window.addEventListener('keydown',key);
+  return ()=>window.removeEventListener('keydown',key);
+},[playing,modal,run,recording,chosen]);
+const importRoom=(text:string)=>{try{const r=makeStored(validateRoom(JSON.parse(text))),next=[...rooms,r];if(save(next)){setSelectedId(r.id);setModal(null);setImportText('');setMessage('Map imported')}}catch(e){setMessage((e as Error).message)}};const actionMap = rooms.find(map=>map.id===actionMapId);
 const openMapDialog = (map:StoredRoom, kind:'json'|'delete') => {
   setActionMapId(map.id);
   setModal(kind);
@@ -426,7 +759,7 @@ const closeMapDialog = () => {
 const deleteMap = (map:StoredRoom) => {
   const next = rooms.filter(item=>item.id!==map.id);
   if (!save(next)) return;
-  if (chosen?.id===map.id) setSelectedId(next[0]?.id??null);
+  if (chosen?.id===map.id) setSelectedId(null);
   closeMapDialog();
 };
 const download = (map:StoredRoom) => {
@@ -451,17 +784,33 @@ return <>
         </div>
       </header>
       <ul className="room-list">
-        {rooms.map(map=><li key={map.id} className={'map-entry '+(chosen?.id===map.id?'chosen':'')}>
-          <button type="button" className="room-row" aria-pressed={chosen?.id===map.id}
-            onClick={()=>setSelectedId(map.id)}>{map.definition.name}</button>
-          <div className="actions compact map-actions" role="group" aria-label={`Actions for ${map.definition.name}`}>
-            {button('Play',()=>start(map),'primary')}
-            {button('Edit',()=>openEditor(map))}
-            {button('JSON',()=>openMapDialog(map,'json'))}
-            {button('Colors',()=>setModal('appearance'))}
-            {button('Delete',()=>openMapDialog(map,'delete'),'quiet')}
-          </div>
-        </li>)}
+        {orderedMaps.map(map=>{
+          const best = personalBestSummary(map);
+          return <li key={map.id} className={'map-entry '+(chosen?.id===map.id?'chosen':'')}>
+            <button type="button" className="room-row" aria-pressed={chosen?.id===map.id}
+              onClick={()=>setSelectedId(map.id)}>
+              <span className="map-row-title">
+                <span className="map-name">{map.definition.name}</span>
+                <span className="map-mode">{gameModeNames[modeFor(map.definition)]}</span>
+              </span>
+              {best && <span className="map-record">{best.label!=='Verification' && <>{best.label} </>}<strong>{best.value}</strong></span>}
+            </button>
+            <button type="button" className="map-star" aria-label={`Star ${map.definition.name}`}
+              aria-pressed={map.local.starred === true} title={map.local.starred ? 'Unstar map' : 'Star map'}
+              onClick={()=>{
+                if(update({...map,local:{...map.local,starred:!map.local.starred}}) && chosen) setSelectedId(chosen.id);
+              }}>
+              <span aria-hidden="true">{map.local.starred ? '★' : '☆'}</span>
+            </button>
+            <div className="actions compact map-actions" role="group" aria-label={`Actions for ${map.definition.name}`}>
+              {button('Play',()=>start(map),'primary')}
+              {button('Edit',()=>openEditor(map))}
+              {button('JSON',()=>openMapDialog(map,'json'))}
+              {button('Colors',()=>setModal('appearance'))}
+              {button('Delete',()=>openMapDialog(map,'delete'),'quiet')}
+            </div>
+          </li>;
+        })}
       </ul>
       <footer className="library-footer">
         <button type="button" className="side-brackets" disabled={!chosen} onClick={()=>setModal('settings')}>Player settings</button>
@@ -469,15 +818,16 @@ return <>
     </aside>
     <main className="home-main">
       {chosen ? <>
-        <header>
-          <div>
-            <h1>{chosen.definition.name}</h1>
-            <div className="room-size">{chosen.definition.arena.width} × {chosen.definition.arena.height} units</div>
-          </div>
-          {button('Fit map',()=>resetPreviewRef.current?.())}
+        <header className="map-preview-header">
+          <h1>{chosen.definition.name}</h1>
+          <dl className="map-details">
+            <div><dt>Gamemode</dt><dd>{gameModeNames[modeFor(chosen.definition)]}</dd></div>
+            <div><dt>Arena size</dt><dd>{chosen.definition.arena.width} × {chosen.definition.arena.height} units</dd></div>
+            {chosenBest && <div><dt>{chosenBest.label}</dt><dd>{chosenBest.value==='—' ? 'No runs yet' : chosenBest.value}</dd></div>}
+          </dl>
         </header>
         <div className="preview">
-          <CanvasView key={chosen.id} room={chosen.definition} colors={colors} resetViewRef={resetPreviewRef}/>
+          <CanvasView key={chosen.id} room={chosen.definition} colors={colors} allowNavigation/>
         </div>
       </> : <p className="empty">Create or import a map to begin.</p>}
     </main>
@@ -485,4 +835,74 @@ return <>
   {actionMap && (modal==='json' || modal==='delete') &&
     <MapDialog key={`${modal}:${actionMap.id}`} map={actionMap} kind={modal}
       onClose={closeMapDialog} onDelete={()=>deleteMap(actionMap)} onDownload={()=>download(actionMap)}/>}
-  {screen==='editor'&&chosen&&<Editor key={chosen.id} stored={chosen} colors={colors} onSave={d=>{if(update({...chosen,definition:d}))setScreen(returnScreen)}} onCancel={()=>setScreen(returnScreen)}/ >}{screen==='game'&&run&&<div className="screen game"><header><div><div className="run-room">{run.room.name}</div><div className="timer">{time.toFixed(2)} <small>s</small> <small>· Score {Math.floor(run.referenceTick.score + 1e-9).toLocaleString()}</small></div></div><div className="actions compact"><button type="button" aria-keyshortcuts="T" aria-label={`Display mode: ${displayModeLabels[displayMode]}. Cycle display mode (T)`} onClick={()=>setDisplayMode(nextDisplayMode)}>{displayModeLabels[displayMode]} · T</button>{button('Colors',()=>setModal('appearance'))}{button('Maps  O',()=>setScreen('home'))}</div></header><div className="game-map"><CanvasView room={run.room} run={run} drawRef={paintRunRef} resetViewRef={resetRunViewRef} displayMode={displayMode} colors={colors}/></div>{run.result&&<div className="outcome"><div><h2>{run.result.kind==='death'?'Collision':'Completed'}</h2><p>{run.result.elapsed.toFixed(2)} s · {run.result.detail}</p></div><div className="actions">{button('Reset view',()=>resetRunViewRef.current?.())}{button('Respawn  Enter',()=>start(),'primary')}{button('Edit map  E',()=>openEditor())}{button('Configure player  C',()=>setModal('settings'))}{button('Maps  O',()=>setScreen('home'))}</div></div>}</div>}{message&&<div className="toast" role="status">{message}{button('×',()=>setMessage(''))}</div>}{modal==='settings'&&chosen&&<Settings config={chosen.local.config} onClose={()=>setModal(null)} onSave={c=>{if(update({...chosen,local:{...chosen.local,config:c}}))setModal(null)}}/>}{modal==='appearance'&&<Appearance colors={colors} onChange={next=>{setColors(next);saveColors(next)}} onClose={()=>setModal(null)}/>}{modal==='import'&&<div className="shade"><div className="modal" role="dialog" aria-modal="true" aria-label="Import map"><h2>Import map</h2><label>Upload a .json file<input type="file" accept=".json,application/json" onChange={async e=>{const f=e.target.files?.[0];if(f)importRoom(await f.text())}}/></label><label>Or paste map JSON<textarea value={importText} onChange={e=>setImportText(e.target.value)}/></label><div className="actions">{button('Cancel',()=>setModal(null))}{button('Import pasted JSON',()=>importRoom(importText),'primary')}</div></div></div>}</>};createRoot(document.getElementById('root')!).render(<App/>);
+  {screen==='editor' && chosen && <div hidden={recording!==null}>
+    <Editor key={chosen.id} stored={chosen} colors={colors} onRecordTrace={startRecording}
+      onSave={definition=>{
+        const personalBest = sameCourse(chosen.definition,definition) ? chosen.local.personalBest : undefined;
+        if(update({...chosen,definition,local:{...chosen.local,personalBest}}))setScreen(returnScreen);
+      }} onCancel={()=>setScreen(returnScreen)}/>
+  </div>}
+  {playing && run && <div className="screen game">
+    <div className="game-map">
+      <CanvasView room={run.room} run={run} drawRef={paintRunRef} resetViewRef={resetRunViewRef} displayMode={displayMode} colors={colors}/>
+    </div>
+    <div className="game-overlay">
+      <header className="game-hud">
+        <div className="game-status">
+          <div className="run-room">{run.room.name} · {recording ? 'Recording trace' : gameModeNames[run.mode]}</div>
+          <div className="timer">{time.toFixed(2)} <small>s</small> <small>· Score {Math.floor(run.referenceTick.score + 1e-9).toLocaleString()}</small></div>
+        </div>
+        <div className="actions compact">
+          {button(displayModeLabels[nextDisplayMode(displayMode)],()=>setDisplayMode(nextDisplayMode),'','T')}
+          {button('Colors',()=>setModal('appearance'),'','C')}
+          <button type="button" aria-keyshortcuts="I" aria-expanded={diagnosticsOpen} aria-controls="game-diagnostics"
+            onClick={()=>setDiagnosticsOpen(open=>!open)}>Diagnostics <em>(I)</em></button>
+          {recording ? !run.result && <>
+            <button type="button" className="primary" aria-keyshortcuts="Space" disabled={countdownRemaining>0}
+              onClick={()=>finishRecording()}>Finish trace <em>(Space)</em></button>
+            {button('Exit',closeRecording)}
+          </> : button('Maps',()=>setScreen('home'),'','O')}
+        </div>
+      </header>
+      <Diagnostics run={run} metrics={frameDiagnostics.current} open={diagnosticsOpen}
+        onClose={()=>setDiagnosticsOpen(false)}/>
+    </div>
+    {countdownRemaining>0 && !run.result && <div className="game-countdown" role="status">
+      <span>Starting in</span>
+      <strong>{countdownRemaining}</strong>
+    </div>}
+    {recording && run.result && <div className="outcome">
+      <div>
+        <h2>{canConfirmTrace ? 'Use this trace?' : 'Recording stopped'}</h2>
+        <p>{canConfirmTrace ? 'Confirm replaces the target trace in your draft.'
+          : run.result.kind==='death' ? 'Collision. Retry and finish before you hit an obstacle.'
+          : recordingPoints.length > maxTraceVertices ? `Use at most ${maxTraceVertices} vertices. Retry with a shorter route.`
+          : 'Move away from the start before finishing the trace.'}</p>
+      </div>
+      <div className="actions">
+        <button type="button" className="primary" disabled={!canConfirmTrace} onClick={confirmRecording}>Confirm</button>
+        {button('Retry',()=>startRecording(recording.run.room,recording.apply))}
+        {button('Exit',closeRecording)}
+      </div>
+    </div>}
+    {!recording && run.result && <div className="outcome">
+      <div>
+        <h2>{run.mode==='survival'?'Survived':run.result.kind==='death'?'Collision':'Completed'}</h2>
+        <p>{run.result.elapsed.toFixed(2)} s
+          {(!run.trace || run.result.kind==='death') && ` · ${run.result.detail}`}
+          {run.trace && ` · ${traceAccuracy(run.trace).toFixed(1)}% path accuracy`}
+        </p>
+        {run.trace && <p className="trace-legend">
+          <span><i aria-hidden="true" style={{borderColor:traceReviewColors.target,borderTopStyle:'dashed'}}/>Target path</span>
+          <span><i aria-hidden="true" style={{borderColor:traceReviewColors.traveled}}/>Your path</span>
+        </p>}
+        {chosen && chosenBest && sameCourse(chosen.definition,run.room) && <p>{chosenBest.label} · {chosenBest.value}</p>}
+      </div>
+      <div className="actions">
+        {button('Reset view',()=>resetRunViewRef.current?.())}
+        {button('Respawn',()=>start(),'primary','Enter')}
+        {button('Edit map',()=>openEditor(),'','E')}
+        {button('Configure player',()=>setModal('settings'))}
+      </div>
+    </div>}
+  </div>}{message&&<div className="toast" role="status">{message}{button('×',()=>setMessage(''))}</div>}{modal==='settings'&&chosen&&<Settings config={chosen.local.config} onClose={()=>setModal(null)} onSave={c=>{if(update({...chosen,local:{...chosen.local,config:c}}))setModal(null)}}/>}{modal==='appearance'&&<Appearance colors={colors} onChange={next=>{setColors(next);saveColors(next)}} onClose={()=>setModal(null)}/>}{modal==='import'&&<div className="shade"><div className="modal" role="dialog" aria-modal="true" aria-label="Import map"><h2>Import map</h2><label>Upload a .json file<input type="file" accept=".json,application/json" onChange={async e=>{const f=e.target.files?.[0];if(f)importRoom(await f.text())}}/></label><label>Or paste map JSON<textarea value={importText} onChange={e=>setImportText(e.target.value)}/></label><div className="actions">{button('Cancel',()=>setModal(null))}{button('Import pasted JSON',()=>importRoom(importText),'primary')}</div></div></div>}</>};createRoot(document.getElementById('root')!).render(<App/>);

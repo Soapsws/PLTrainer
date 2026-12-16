@@ -8,7 +8,7 @@ export type MapTemplate = {
 export const mapTemplates: readonly MapTemplate[] = [
   {
     description: 'An introductory route with two obstacles and a finish zone.',
-    definition: newRoom('First circuit'),
+    definition: {...newRoom('First circuit'), goal:{x:35,y:11,width:2,height:6}},
   },
   {
     description: 'Loop around a center block to practice corners and tight turns.',
@@ -63,3 +63,40 @@ export const mapTemplates: readonly MapTemplate[] = [
     },
   },
 ];
+
+export const modePracticeMaps = [
+  {
+    id:'practice-tracer-switchbacks',
+    definition:{
+      schemaVersion:1,
+      name:'Tracer switchbacks',
+      mode:'tracer',
+      arena:{width:25,height:17},
+      spawn:{x:6,y:8,direction:'right'},
+      obstacles:[],
+      goal:null,
+      trace:[
+        {x:6,y:8}, {x:9.5,y:8}, {x:9.5,y:9.25}, {x:11,y:9.25},
+        {x:11,y:7.25}, {x:12.5,y:7.25}, {x:12.5,y:10.25}, {x:17,y:10.25},
+      ],
+    },
+  },
+  {
+    id:'practice-survival-bloom',
+    definition:{
+      schemaVersion:1,
+      name:'Survival bloom',
+      mode:'survival',
+      arena:{width:30,height:20},
+      spawn:{x:5,y:11,direction:'right'},
+      obstacles:[],
+      goal:null,
+      hotspots:[
+        {id:'north',x:13,y:7.5,radius:3.3,start:1,warning:4,active:2,repeat:10},
+        {id:'east',x:17,y:9.5,radius:3.5,start:2.2,warning:3.8,active:2.25,repeat:10},
+        {id:'south',x:15,y:14.2,radius:3.4,start:3.2,warning:4,active:2,repeat:10},
+        {id:'far-east',x:22,y:12.5,radius:3.8,start:4.6,warning:3.5,active:2.5,repeat:10},
+      ],
+    },
+  },
+] satisfies [{id:string;definition:RoomDefinition},{id:string;definition:RoomDefinition}];

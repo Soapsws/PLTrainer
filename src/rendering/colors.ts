@@ -2,8 +2,8 @@ export const defaultColors = {
   body: '#65f4d5',
   tracer: '#ff3030',
   tracerHead: '#ffca00',
-  wall: '#31434c',
-  wallBorder: '#9aaeb7',
+  wall: '#07343d',
+  wallBorder: '#b3f9ff',
 };
 
 export type Colors = typeof defaultColors;

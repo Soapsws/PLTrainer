@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { defaultConfig, newRoom, validateRoom } from '../domain/model.ts';
+import { advanceTo, createRun, createTraceRecording, endTraceRecording } from '../simulation/engine.ts';
+import { bestAfterRun, sameCourse } from './personal-best.ts';
+
+const room = {...newRoom(),obstacles:[]};
+
+test('each mode records its own result and keeps the better attempt',()=>{
+  const survival = createRun({...room,mode:'survival'},defaultConfig);
+  assert.equal(bestAfterRun(undefined,survival),undefined);
+  advanceTo(survival,30);
+  const survivalBest = bestAfterRun(undefined,survival);
+  assert.deepEqual(survivalBest,{mode:'survival',seconds:survival.result?.elapsed});
+  const shorter = createRun({...room,mode:'survival',arena:{width:15,height:28}},defaultConfig);
+  advanceTo(shorter,30);
+  assert.equal(bestAfterRun(survivalBest,shorter),survivalBest);
+
+  const tracer = createRun({...room,mode:'tracer',trace:[{x:5,y:14},{x:8,y:14}]},defaultConfig);
+  advanceTo(tracer,3);
+  const traceBest = bestAfterRun(undefined,tracer);
+  assert.equal(traceBest?.mode,'tracer');
+  assert.ok(traceBest.accuracy>99.99);
+  const crash = createRun({...room,mode:'tracer',trace:[{x:5,y:14},{x:8,y:14},{x:8,y:16}]},defaultConfig);
+  advanceTo(crash,30);
+  assert.equal(crash.result?.kind,'death');
+  assert.equal(bestAfterRun(undefined,crash)?.mode,'tracer');
+  assert.equal(bestAfterRun(traceBest,crash),traceBest);
+
+  const missed = createRun({...room,goal:{x:7,y:18,width:2,height:2}},defaultConfig);
+  advanceTo(missed,30);
+  assert.equal(bestAfterRun(undefined,missed),undefined);
+  const verified = createRun({...room,goal:{x:7,y:13,width:2,height:2}},defaultConfig);
+  advanceTo(verified,3);
+  assert.deepEqual(bestAfterRun(undefined,verified),{mode:'navigation'});
+
+  const freestyle = createRun(room,defaultConfig);
+  advanceTo(freestyle,30);
+  assert.equal(bestAfterRun(undefined,freestyle),undefined);
+  const recording = createTraceRecording(room,defaultConfig);
+  endTraceRecording(recording,1);
+  assert.equal(bestAfterRun(undefined,recording),undefined);
+});
+
+test('verification belongs to the course geometry and survives a rename or countdown change',()=>{
+  const map = validateRoom({...room,goal:{x:7,y:13,width:2,height:2}});
+  assert.ok(sameCourse(map,validateRoom({...map,name:'Renamed',countdown:2,mode:'navigation'})));
+  assert.equal(sameCourse(map,validateRoom({...map,goal:{...map.goal!,x:8}})),false);
+  assert.equal(sameCourse(map,validateRoom({...map,mode:'freestyle'})),false);
+});

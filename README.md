@@ -10,9 +10,24 @@ npm run typecheck
 npm run build
 ```
 
-Open the local URL printed by Vite. Maps and each map’s player settings and latest death marker live in this browser’s local storage. Browser data clearance removes them. Each map has **Play**, **Edit**, **JSON**, **Colors**, and **Delete** controls in the Maps panel. Open **JSON** to view, copy, or download the map definition. **Import map** accepts a file or pasted JSON. The editor supports drag to move, dragging the four arrow handles of a selected wall to resize, and exact numeric fields. Scroll over the map to zoom at the pointer, drag empty space to pan, and use Fit map to reset the view. Changes must pass validation before saving.
+Open the local URL printed by Vite. Maps and each map’s player settings and latest death marker live in this browser’s local storage. Browser data clearance removes them. Each map has **Play**, **Edit**, **JSON**, **Colors**, and **Delete** controls in the Maps panel. Open **JSON** to view, copy, or download the map definition. **Import map** accepts a file or pasted JSON. The editor supports drag to move, dragging the four arrow handles of a selected wall to resize, and exact numeric fields. Scroll over the map to zoom at the pointer, and drag empty space to pan. Changes must pass validation before saving.
 
-A fresh library includes five starter maps. Click anywhere on a map row outside its action buttons to preview it. In the preview, scroll at the pointer to zoom, left-drag to pan, or use **Fit map** to reset. **Player settings** is below the scrolling map list.
+A fresh library includes seven starter maps. **Tracer switchbacks** and **Survival bloom** also appear in existing libraries. They can be edited or deleted like any other map. Click anywhere on a map row outside its action buttons to preview it. In the preview, scroll at the pointer to zoom and left-drag to pan. Star a map to pin it above unstarred maps. **Player settings** is below the scrolling map list.
+
+Every map has a **Countdown** field in seconds in the editor. The default is 0. The run timer, movement, and Survival hotspot timing start when the countdown finishes. During play, the arena fills the browser viewport, with the HUD and results on translucent overlays.
+
+Personal bests are saved per map in the browser and shown in the map preview and end-run panel. Survival tracks longest time, Tracer tracks highest path accuracy on ended attempts, and Navigation is verified when you reach the goal. Freestyle has no personal best. Saving changes to the course resets its record. Renaming a map or changing its countdown keeps the record.
+
+## Gamemodes
+
+- **Freestyle** is the default for new maps. Practice until you collide. Older maps with a goal open as **Navigation** and finish when the head reaches that goal.
+- **Tracer** starts at the first point of an ordered cardinal path. In the editor, choose **Draw trace**, click the start, drag to aim, and press **Space** to commit each vertex. Use **Move corners** to reshape the path. The visible goal box begins at the final vertex, and the run ends when your head enters it or collides. The score compares positions at equal distances along each path, ignores speed, and gives no credit for missing or extra distance. At a sampled position, one grid unit of error gives zero credit.
+- **Play to Create Trace** records your route from the editor’s shared spawn. Press **Space** to finish before colliding. **Confirm** replaces the target trace in the draft, **Retry** restarts recording, and **Exit** returns to the draft. Use **Save map** to keep the new trace.
+- **Survival** measures time until collision. Switching a map to Survival pre-places three square hotspots. Drag a center to move a hotspot or its lower-right handle to resize it. Use **Place hotspot** to add more. The inspector lets you set the first warning, warning duration, lethal duration, and optional repeat period. In play the warning expands to fill the square, then becomes lethal on head contact.
+
+The JSON editor supports the same `mode`, `trace` (an array of `{x,y}` vertices), and `hotspots` fields. Hotspot timing fields (`start`, `warning`, `active`, and optional `repeat`) use seconds. The existing `radius` field stores half the side length of the square.
+
+Changing gamemodes asks for confirmation and removes the outgoing mode’s goal, trace, or hotspots from the draft. Save the draft to update the library. The arena, walls, food, and shared spawn carry over when you use the mode selector. Tracer derives its playable start and direction from the first segment while keeping the shared spawn available for the other modes.
 
 ## Provisional rules
 
