@@ -1,45 +1,98 @@
 import type { Direction, Obstacle, Point, Rect, RunConfig } from '../domain/model.ts';
+import { segmentIntersectionFraction, segmentRectFraction } from './geometry.ts';
 import { provisionalGeometry } from './measurements.ts';
+import { dalraeWorldCandidates, referenceRateNormalizedToBase, referenceThicknessRatio, referenceZoomRatio } from './reference.ts';
+
 export type Motion = { from: Point; to: Point };
 export type Hit = { fraction: number; kind: 'death' | 'completed'; detail: string };
+export type BoostSource = { kind: 'obstacle' | 'boundary'; id: string; point: Point; distance: number };
+export type CornerEligibility = (head:Point, start:Point, end:Point, heading:Direction)=>boolean;
 export type PhysicsProfile = {
   version: string;
-  movement: { baseSpeed: number; candidateHighSpeed: number; resolveTurn: (current:Direction, requested:Direction)=>Direction; advanceSpeed:(speed:number,eligible:boolean,dt:number)=>number };
-  boost: { distance: number; eligible:(head:Point,heading:Direction,obstacles:Obstacle[],distance:number)=>boolean };
-  dimensions: { initialLength:(config:RunConfig)=>number; thicknessForLength:(length:number)=>number; zoomForLength:(length:number,viewport:{width:number;height:number})=>number };
-  collision: { clearance:number; firstCollision:(motion:Motion, arena:{width:number;height:number},obstacles:Obstacle[],goal:Rect|null,body:Point[],clearance:number)=>Hit|null };
+  movement: { baseSpeed: number; candidateHighSpeed: number; resolveTurn: (current:Direction, requested:Direction)=>Direction; advanceSpeed:(speed:number,acceleration:number,dt:number,baseSpeed:number,maxSpeed:number)=>number };
+  boost: {
+    distance: number; maxAcceleration: number; curveExponent: number; decayRate: number; boundaryBoostable: boolean;
+    cornerEligible:CornerEligibility;
+    sourceAt:(head:Point,heading:Direction,arena:{width:number;height:number},obstacles:Obstacle[],distance:number,boundaryBoostable:boolean,cornerEligible:CornerEligibility)=>BoostSource|null;
+    accelerationAtDistance:(distance:number,radius:number,maxAcceleration:number,exponent:number)=>number;
+    decayWithoutSource:(speed:number,baseSpeed:number,decayRate:number,dt:number)=>number;
+    retainSpeedOnTurn:(speed:number,previous:Direction,next:Direction)=>number;
+  };
+  dimensions: { initialLength:(config:RunConfig)=>number; thicknessForLength:(length:number)=>number; zoomForLength:(length:number,viewport:{width:number;height:number})=>number; lengthAfterPickup:(length:number,pickupWorldUnits:number)=>number };
+  collision: { firstCollision:(motion:Motion, arena:{width:number;height:number},obstacles:Obstacle[],goal:Rect|null,body:Point[])=>Hit|null };
   timing: { scheduleInput:(arrivalSeconds:number,config:RunConfig)=>number };
 };
-function segmentRect(a:Point,b:Point,r:Rect): number | null {
-  let lo=0, hi=1; const dx=b.x-a.x,dy=b.y-a.y;
-  for (const [p,q] of [[-dx,a.x-r.x],[dx,r.x+r.width-a.x],[-dy,a.y-r.y],[dy,r.y+r.height-a.y]]) {
-    if (p===0) { if(q<0) return null; } else { const t=q/p; if(p<0) lo=Math.max(lo,t); else hi=Math.min(hi,t); if(lo>hi) return null; }
-  } return lo;
-}
-function firstCollision(m:Motion,arena:{width:number;height:number},obstacles:Obstacle[],goal:Rect|null,_body:Point[],clearance:number):Hit|null {
-  let hit:Hit|null=null; const offer=(fraction:number,kind:Hit['kind'],detail:string)=> { if(fraction>=0 && fraction<=1 && (!hit || fraction<hit.fraction || fraction===hit.fraction && kind==='death')) hit={fraction,kind,detail}; };
-  const {from:a,to:b}=m; const c=clearance;
-  if(b.x<=c && b.x<a.x) offer((c-a.x)/(b.x-a.x),'death','arena');
-  if(b.x>=arena.width-c && b.x>a.x) offer((arena.width-c-a.x)/(b.x-a.x),'death','arena');
-  if(b.y<=c && b.y<a.y) offer((c-a.y)/(b.y-a.y),'death','arena');
-  if(b.y>=arena.height-c && b.y>a.y) offer((arena.height-c-a.y)/(b.y-a.y),'death','arena');
-  for(const o of obstacles) { const t=segmentRect(a,b,{x:o.x-c,y:o.y-c,width:o.width+2*c,height:o.height+2*c}); if(t!==null) offer(t,'death',o.id); }
-  if(goal) { const t=segmentRect(a,b,goal); if(t!==null) offer(t,'completed','goal'); }
+
+function firstCollision(m:Motion,arena:{width:number;height:number},obstacles:Obstacle[],goal:Rect|null,body:Point[]):Hit|null {
+  let hit:Hit|null=null;
+  const offer=(fraction:number,kind:Hit['kind'],detail:string)=>{
+    if(fraction>=0&&fraction<=1&&(!hit||fraction<hit.fraction-1e-12||Math.abs(fraction-hit.fraction)<=1e-12&&kind==='death')) hit={fraction,kind,detail};
+  };
+  const {from:a,to:b}=m,dx=b.x-a.x,dy=b.y-a.y;
+  if(b.x<=0&&b.x<a.x) offer(-a.x/dx,'death','arena');
+  if(b.x>=arena.width&&b.x>a.x) offer((arena.width-a.x)/dx,'death','arena');
+  if(b.y<=0&&b.y<a.y) offer(-a.y/dy,'death','arena');
+  if(b.y>=arena.height&&b.y>a.y) offer((arena.height-a.y)/dy,'death','arena');
+  for(const o of obstacles){const t=segmentRectFraction(a,b,o);if(t!==null)offer(t,'death',o.id)}
+  // The adjacent head segment is part of the moving player, not an obstacle.
+  // Old tail portions that have moved away by the contact time are excluded.
+  const stepDistance=Math.hypot(dx,dy);
+  let totalLength=0;
+  for(let i=0;i<body.length-1;i++)totalLength+=Math.hypot(body[i+1].x-body[i].x,body[i+1].y-body[i].y);
+  let pathDistance=0;
+  for(let i=0;i<body.length-1;i++){
+    const c=body[i],d=body[i+1],segmentLength=Math.hypot(d.x-c.x,d.y-c.y);
+    if(i>0&&segmentLength>0){
+      const t=segmentIntersectionFraction(a,b,c,d);
+      if(t!==null&&t>1e-10){
+        const contact={x:a.x+dx*t,y:a.y+dy*t};
+        const along=Math.hypot(contact.x-c.x,contact.y-c.y);
+        if(pathDistance+along<=totalLength-stepDistance*t+1e-10) offer(t,'death','self');
+      }
+    }
+    pathDistance+=segmentLength;
+  }
+  if(goal){const t=segmentRectFraction(a,b,goal);if(t!==null)offer(t,'completed','goal')}
   return hit;
 }
+
+function sourceAt(head:Point,heading:Direction,arena:{width:number;height:number},obstacles:Obstacle[],distance:number,boundaryBoostable:boolean,cornerEligible:CornerEligibility):BoostSource|null {
+  const horizontal=heading==='left'||heading==='right';
+  let nearest:BoostSource|null=null,best=distance;
+  const consider=(kind:BoostSource['kind'],id:string,a:Point,b:Point)=>{
+    const projected=horizontal?head.x:head.y;
+    const start=horizontal?a.x:a.y,end=horizontal?b.x:b.y;
+    // Default behavior rejects diagonal proximity beyond a segment endpoint.
+    if((projected<Math.min(start,end)||projected>Math.max(start,end))&&!cornerEligible(head,a,b,heading))return;
+    const point=horizontal?{x:Math.max(Math.min(projected,Math.max(start,end)),Math.min(start,end)),y:a.y}:{x:a.x,y:Math.max(Math.min(projected,Math.max(start,end)),Math.min(start,end))};
+    const d=horizontal?Math.abs(head.y-point.y):Math.abs(head.x-point.x);
+    if(d<best){best=d;nearest={kind,id,point,distance:d}}
+  };
+  for(const o of obstacles){
+    if(!o.boostable)continue;
+    if(horizontal){consider('obstacle',o.id,{x:o.x,y:o.y},{x:o.x+o.width,y:o.y});consider('obstacle',o.id,{x:o.x,y:o.y+o.height},{x:o.x+o.width,y:o.y+o.height})}
+    else{consider('obstacle',o.id,{x:o.x,y:o.y},{x:o.x,y:o.y+o.height});consider('obstacle',o.id,{x:o.x+o.width,y:o.y},{x:o.x+o.width,y:o.y+o.height})}
+  }
+  if(boundaryBoostable){
+    if(horizontal){consider('boundary','top',{x:0,y:0},{x:arena.width,y:0});consider('boundary','bottom',{x:0,y:arena.height},{x:arena.width,y:arena.height})}
+    else{consider('boundary','left',{x:0,y:0},{x:0,y:arena.height});consider('boundary','right',{x:arena.width,y:0},{x:arena.width,y:arena.height})}
+  }
+  return nearest;
+}
+
 export const defaultProfile: PhysicsProfile = {
-  version:'shell-2',
-  movement:{baseSpeed:3.61,candidateHighSpeed:9.7,resolveTurn:(current,request)=>current===request || (current==='left'&&request==='right') || (current==='right'&&request==='left') || (current==='up'&&request==='down') || (current==='down'&&request==='up') ? current : request,advanceSpeed:(speed,eligible,dt)=>eligible?Math.min(9.7,speed+3*dt):Math.max(3.61,speed-3*dt)},
-  boost:{distance:provisionalGeometry.observedBoostInteractionRadius,eligible:(p,d,os,dist)=>os.some(o=>{
-    if (!o.boostable) return false;
-    if (d==='left'||d==='right') {
-      const x=Math.max(o.x,Math.min(p.x,o.x+o.width));
-      return Math.hypot(p.x-x,p.y-o.y)<=dist || Math.hypot(p.x-x,p.y-(o.y+o.height))<=dist;
-    }
-    const y=Math.max(o.y,Math.min(p.y,o.y+o.height));
-    return Math.hypot(p.x-o.x,p.y-y)<=dist || Math.hypot(p.x-(o.x+o.width),p.y-y)<=dist;
-  })},
-  dimensions:{initialLength:c=>c.startingLength,thicknessForLength:(_length)=>provisionalGeometry.minimumVisualThickness,zoomForLength:(_length,viewport)=>viewport.height/provisionalGeometry.minimumVerticalCameraScope},
-  collision:{clearance:0.08,firstCollision},
+  version:'shell-5',
+  movement:{baseSpeed:provisionalGeometry.baseSpeed,candidateHighSpeed:provisionalGeometry.playableHighSpeedCeiling,resolveTurn:(current,request)=>current===request || (current==='left'&&request==='right') || (current==='right'&&request==='left') || (current==='up'&&request==='down') || (current==='down'&&request==='up') ? current : request,advanceSpeed:(speed,acceleration,dt,base,max)=>Math.max(base,Math.min(max,speed+acceleration*dt))},
+  boost:{distance:provisionalGeometry.observedBoostInteractionRadius,maxAcceleration:referenceRateNormalizedToBase(provisionalGeometry.baseSpeed).maximumRubAcceleration,curveExponent:1,decayRate:referenceRateNormalizedToBase(provisionalGeometry.baseSpeed).decay,boundaryBoostable:true,
+    cornerEligible:()=>false,sourceAt,
+    // Unverified falloff hypothesis; keep independent of decay, turn retention, and edge eligibility.
+    accelerationAtDistance:(d,radius,max,exponent)=>max*Math.pow(Math.max(0,1-d/radius),exponent),
+    decayWithoutSource:(speed,base,rate,dt)=>Math.max(base,speed-rate*dt),
+    retainSpeedOnTurn:speed=>speed},
+  dimensions:{initialLength:c=>c.startingLength,
+    thicknessForLength:length=>provisionalGeometry.minimumVisualThickness*referenceThicknessRatio(length,provisionalGeometry.minimumPlayerLength),
+    zoomForLength:(length,viewport)=>viewport.height/provisionalGeometry.minimumVerticalCameraScope*referenceZoomRatio(length,provisionalGeometry.minimumPlayerLength),
+    lengthAfterPickup:(length,pickupWorldUnits=dalraeWorldCandidates.foodLengthIncrement)=>length+pickupWorldUnits},
+  collision:{firstCollision},
   timing:{scheduleInput:arrival=>arrival}
 };
