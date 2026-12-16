@@ -1,9 +1,10 @@
 # Dalrae provisional physics
 
-Vector Lab defaults to an independent implementation of the physics in
+The movement trainer retains an independent reference implementation of the physics in
 [Dalrae1/Powerline.io at 166621a](https://github.com/Dalrae1/Powerline.io/tree/166621ad6b08d1ab68f2be041b0fdaae1e4ae3ff).
 The values below come from the reference source and are provisional for the
-original game. One trainer unit is one 50-coordinate client grid interval,
+original game. The selectable calibrated profile uses the separate rubbing
+model documented in [CALIBRATION.md](CALIBRATION.md). One trainer unit is one 50-coordinate client grid interval,
 equivalent to five server coordinates. Time is in seconds internally.
 
 | Mechanic | Trainer behavior | Source |
@@ -16,7 +17,7 @@ equivalent to five server coordinates. Time is in seconds internally.
 | Visual turns | The rounded bulb follows the centerline head. Its taper is sampled by distance along the body. Inserting a corner without travel preserves the visible silhouette. | [Head and taper](https://github.com/Dalrae1/Powerline.io/blob/166621ad6b08d1ab68f2be041b0fdaae1e4ae3ff/webserver/codenzi/Snake.js#L842-L925) |
 | Self collision | Swept centerline intersections ignore the two segments adjacent to the head. | [Segment checks](https://github.com/Dalrae1/Powerline.io/blob/166621ad6b08d1ab68f2be041b0fdaae1e4ae3ff/modules/Server.js#L241-L298) |
 
-The earlier local profile added the reference server's advertised 90 ms prediction window to every keypress. The local trainer defaults to zero added delay, so an isolated turn is eligible at the key timestamp and is drawn on the next simulation frame. This behavior is a local timing choice.
+The earlier local profile added the reference server's advertised 90 ms prediction window to every keypress. The nominal local delay now defaults to zero. Each accepted turn samples a uniform jitter offset capped at half the profile's minimum turn interval, currently 15 ms, with the distribution truncated to keep input delay nonnegative. The turn queue still enforces accepted input order and the minimum spacing. The jitter range is a provisional trainer choice derived from that guard.
 
 The trainer enforces a 30 ms floor between executed corners. A direct opposite
 input is rejected against the latest accepted heading. A rapid U-turn queues
@@ -32,6 +33,8 @@ contact point. Dalrae's server samples barriers and boundaries and delays
 collision confirmation for multiplayer reconciliation. The trainer uses its
 local path directly. Its original colors, geometry, and room data remain local.
 
-The previous empirical profile is recorded in [CALIBRATION.md](CALIBRATION.md).
-The active constants and functions are in `src/physics/reference.ts` and
-`src/physics/profile.ts`.
+The fallback is configured in `src/physics/dalrae-profile.ts`, with its
+reference formulas in `src/physics/reference.ts`. Cal v1 defines its own
+provisional policies in `src/physics/calibrated-profile.ts` and its fitted
+charge and response model in `src/physics/calibrated-rubbing.ts`. They
+share map units and simulation infrastructure.

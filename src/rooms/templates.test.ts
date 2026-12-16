@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultConfig, directionBetween } from '../domain/model.ts';
+import { defaultConfig, directionBetween, physicsProfileIds } from '../domain/model.ts';
 import { defaultProfile } from '../physics/profile.ts';
-import { advanceTo, createRun, queueDirection } from '../simulation/engine.ts';
+import { advanceTo, queueDirection } from '../simulation/engine.ts';
+import { createRunWithoutJitter as createRun } from '../simulation/run-test-fixtures.ts';
 import { hotspotPhase, traceAccuracy } from '../simulation/modes.ts';
 import { loadRooms, makeStored } from './repository.ts';
 import { mapTemplates, modePracticeMaps } from './templates.ts';
@@ -69,26 +70,30 @@ test('the Survival practice map shows staggered overlapping warnings and allows 
 });
 
 test('boost straight gives room to accelerate and then decay beyond the wall', () => {
-  const run = practice('Boost straight');
-  advanceTo(run,12);
-  assert.equal(run.activeBoost?.id,'boost-wall');
-  assert.ok(run.speed > 2);
-  advanceTo(run,29);
-  assert.equal(run.result,null);
-  assert.equal(run.activeBoost,null);
-  const speed = run.speed;
-  assert.ok(speed > defaultProfile.movement.baseSpeed);
-  advanceTo(run,30);
-  assert.ok(run.speed < speed);
+  for (const physicsProfile of physicsProfileIds) {
+    const run = createRun(practice('Boost straight').room,{...defaultConfig,physicsProfile});
+    advanceTo(run,12);
+    assert.equal(run.activeBoost?.id,'boost-wall');
+    assert.ok(run.speed > 2);
+    while (run.activeBoost && !run.result) advanceTo(run,run.time+.1);
+    const leftWallAt = run.time;
+    advanceTo(run,leftWallAt+2);
+    assert.equal(run.result,null);
+    const speed = run.speed;
+    assert.ok(speed > defaultProfile.movement.baseSpeed);
+    advanceTo(run,leftWallAt+3);
+    assert.equal(run.result,null);
+    assert.ok(run.speed < speed);
+  }
 });
 
 test('food trail awards score, grows the body, and activates the food combo', () => {
   const run = practice('Food trail');
   advanceTo(run,9);
   assert.equal(run.result,null);
-  assert.ok(run.referenceTick.score >= 60);
+  assert.ok(run.bodyState.score >= 60);
   assert.ok(run.speed > defaultProfile.movement.baseSpeed);
-  assert.ok(run.referenceTick.visualLength > 2);
+  assert.ok(run.bodyState.visualLength > 2);
 });
 
 test('all three clearance gates can be traversed to the goal', () => {

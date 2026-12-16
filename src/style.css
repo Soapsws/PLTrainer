@@ -82,6 +82,7 @@ h4 { font-size: 13px; }
 .map-mode { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
 .map-record { color: var(--muted); font-size: 13px; text-align: right; }
 .map-record strong { color: #e8e9ed; font-weight: 500; font-variant-numeric: tabular-nums; }
+.map-record-profile { display: block; font-size: 12px; }
 .room-row::after { content: ""; position: absolute; inset: 0; }
 .room-row:hover { background: transparent; }
 .room-row:focus-visible { outline: none; }

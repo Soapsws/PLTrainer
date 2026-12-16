@@ -1,3 +1,4 @@
+import { clientCoordinatesPerWorldUnit } from '../physics/world-units.ts';
 import type { Obstacle, Rect, RoomDefinition } from '../domain/model.ts';
 import type { Colors } from './colors.ts';
 import type { Transform } from './canvas.ts';
@@ -6,7 +7,7 @@ export const arenaBackdrop = '#062a32';
 const floorColor = '#031a24';
 // The reference scales its 32-client-coordinate dot pitch by 0.65.
 // A trainer unit is 50 client coordinates.
-const dotSpacing = 32 * .65 / 50;
+const dotSpacing = 32 * .65 / clientCoordinatesPerWorldUnit;
 const dotResolution = 64;
 const dotsPerTile = 4;
 const floorPatterns = new WeakMap<CanvasRenderingContext2D, CanvasPattern>();

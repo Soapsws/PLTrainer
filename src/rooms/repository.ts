@@ -1,5 +1,5 @@
 import { dalraeWorldCandidates, referenceScoreForLength } from '../physics/reference.ts';
-import { defaultConfig, modeFor, newRoom, validateRoom, validateConfig, type RunConfig, type StoredRoom } from '../domain/model.ts';
+import { calibratedProfileId, dalraeProfileId, defaultConfig, modeFor, newRoom, physicsProfileIds, validateRoom, validateConfig, type PersonalBests, type RunConfig, type StoredRoom } from '../domain/model.ts';
 
 import { mapTemplates, modePracticeMaps } from './templates.ts';
 import { readPersonalBest } from './personal-best.ts';
@@ -20,9 +20,9 @@ function loadConfig(config: RunConfig & { startingLength?: number }): RunConfig 
     const score = validLegacyLength
       ? referenceScoreForLength(Math.max(dalraeWorldCandidates.defaultLength, length))
       : NaN;
-    return validateConfig({startingScore: score, latencyMs: config.latencyMs});
+    return validateConfig({startingScore: score, latencyMs: config.latencyMs, physicsProfile:config.physicsProfile ?? dalraeProfileId});
   }
-  return validateConfig(config);
+  return validateConfig({...config,physicsProfile:config.physicsProfile ?? dalraeProfileId});
 }
 
 export function loadRooms(): StoredRoom[] {
@@ -35,7 +35,13 @@ export function loadRooms(): StoredRoom[] {
     if (!Array.isArray(list)) throw new Error();
     const rooms = list.map(room => {
       const definition = validateRoom(room.definition);
-      const personalBest = readPersonalBest(room.local.personalBest,modeFor(definition));
+      const mode = modeFor(definition);
+      const personalBests:PersonalBests = {};
+      for (const id of physicsProfileIds) {
+        const legacyBest = id===dalraeProfileId ? room.local.personalBest : undefined;
+        const best = readPersonalBest(room.local.personalBests?.[id] ?? legacyBest,mode);
+        if (best) personalBests[id] = best;
+      }
       return {
         id: String(room.id),
         definition,
@@ -43,7 +49,7 @@ export function loadRooms(): StoredRoom[] {
           config: loadConfig(room.local.config),
           lastDeath: room.local.lastDeath ?? null,
           starred: room.local.starred === true,
-          ...(personalBest ? {personalBest} : {}),
+          ...(Object.keys(personalBests).length ? {personalBests} : {}),
         },
       };
     });
@@ -62,5 +68,5 @@ export function saveRooms(rooms: StoredRoom[]) {
 }
 
 export function makeStored(definition = newRoom(), id: string = crypto.randomUUID()): StoredRoom {
-  return {id, definition: validateRoom(definition), local: {config: {...defaultConfig}, lastDeath: null}};
+  return {id, definition: validateRoom(definition), local: {config: {...defaultConfig,physicsProfile:calibratedProfileId}, lastDeath: null}};
 }

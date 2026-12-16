@@ -1,7 +1,7 @@
 let startupError='';
 import React,{useEffect,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
-import{cloneRoom,defaultConfig,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxStartingScore,newRoom,roomJSON,switchRoomMode,validateConfig,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type RunConfig,type StoredRoom}from'./domain/model.ts';
-import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{defaultProfile}from'./physics/profile.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
+import{calibratedProfileId,cloneRoom,dalraeProfileId,defaultConfig,physicsProfileIds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxStartingScore,newRoom,roomJSON,switchRoomMode,validateConfig,validateRoom,type Direction,type GameMode,type Obstacle,type PhysicsProfileId,type Point,type Rect,type RoomDefinition,type RunConfig,type StoredRoom}from'./domain/model.ts';
+import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{defaultProfile,physicsProfileNames}from'./physics/profile.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
 import { defaultColors, loadColors, saveColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
@@ -47,7 +47,6 @@ function CanvasView({room,run,selected,onPointer,drawRef,resetViewRef,allowNavig
   },[run]);
   useEffect(()=>{
     const c=ref.current!;
-    const nominalViewport = { width: 1500, height: 850 };
     let displayedZoom: number | undefined;
     let previousSimulationTime = 0;
     const draw=()=>{
@@ -59,24 +58,20 @@ function CanvasView({room,run,selected,onPointer,drawRef,resetViewRef,allowNavig
       if (run?.result && reviewPath) {
         t = fitTraceReview(reviewPath,w,h,dpr,run.trace);
       } else if (run) {
-        const length = run.referenceTick.targetLength;
-        const zoomForLength = run.profile.dimensions.zoomForLength;
-        const targetZoom = zoomForLength(length, nominalViewport);
+        const length = run.bodyState.targetLength;
+        const camera = run.profile.camera;
+        const targetZoom = camera.scaleForLength(length,camera.nominalViewport);
         const elapsed = run.time - previousSimulationTime;
-        // Dalrae closes 10% of the remaining zoom difference each rendered frame.
-        // Use a 60 Hz reference cadence so the curve is stable across display rates.
-        const blend = 1 - 0.9 ** (60 * elapsed);
-        displayedZoom = displayedZoom === undefined
-          ? targetZoom
-          : displayedZoom + (targetZoom - displayedZoom) * blend;
+        displayedZoom = displayedZoom === undefined ? targetZoom : camera.easeScale(displayedZoom,targetZoom,elapsed);
         previousSimulationTime = run.time;
-        const viewport = { width: box.width, height: box.height };
-        const scale = zoomForLength(length, viewport) * displayedZoom / targetZoom * dpr;
+        const viewport = { width:box.width, height:box.height };
+        const scale = camera.scaleForLength(length,viewport) * displayedZoom / targetZoom * dpr;
+        const focus = camera.focus(run.head,run.direction);
         // Center on a device pixel so the one-pixel tracer stays crisp at the head.
         t = {
           scale,
-          ox: Math.floor(w / 2) + .5 - run.head.x * scale,
-          oy: Math.floor(h / 2) + .5 - run.head.y * scale,
+          ox: Math.floor(w / 2) + .5 - focus.x * scale,
+          oy: Math.floor(h / 2) + .5 - focus.y * scale,
         };
       }
       if (navigationEnabled && (!run || run.result)) {
@@ -250,7 +245,61 @@ function MapDialog({map,kind,onClose,onDelete,onDownload}:{
   </dialog>;
 }
 
-function Settings({config,onSave,onClose}:{config:RunConfig;onSave:(c:RunConfig)=>void;onClose:()=>void}){const[d,set]=useState({...config}),[error,setError]=useState('');const ref=useRef<HTMLDivElement>(null);useEffect(()=>{ref.current?.querySelector('input')?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.stopPropagation();onClose()}if(e.key==='Tab'){const nodes=Array.from(ref.current!.querySelectorAll<HTMLElement>('button,input'));const i=nodes.indexOf(document.activeElement as HTMLElement);if(e.shiftKey&&i===0){nodes.at(-1)?.focus();e.preventDefault()}else if(!e.shiftKey&&i===nodes.length-1){nodes[0]?.focus();e.preventDefault()}}};window.addEventListener('keydown',key,true);return()=>window.removeEventListener('keydown',key,true)},[onClose]);return <div className="shade"><div className="modal" ref={ref} role="dialog" aria-modal="true" aria-label="Player settings"><h2>Player settings</h2><label>Starting score <span>points</span><input type="number" min="0" max={maxStartingScore} step="any" value={d.startingScore} onChange={e=>set({...d,startingScore:Number(e.target.value)})}/></label><label>Additional latency <span>milliseconds</span><input type="number" min="0" max="1000" step="1" value={d.latencyMs} onChange={e=>set({...d,latencyMs:Number(e.target.value)})}/></label><p className="note">Each food pickup adds 10 points. Additional latency adds to your local input and display delay.</p>{error&&<p className="error">{error}</p>}<div className="actions">{button('Cancel',onClose)}{button('Save settings',()=>{try{onSave(validateConfig(d))}catch(e){setError((e as Error).message)}},'primary')}</div></div></div>}
+function Settings({config,onSave,onClose}:{
+  config:RunConfig; onSave:(config:RunConfig)=>void; onClose:()=>void;
+}) {
+  const [draft,setDraft] = useState({...config});
+  const [error,setError] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    ref.current?.querySelector('input')?.focus();
+    const key = (event:KeyboardEvent) => {
+      if (event.key==='Escape') {
+        event.stopPropagation();
+        onClose();
+      }
+      if (event.key!=='Tab') return;
+      const controls = Array.from(ref.current!.querySelectorAll<HTMLElement>('button,input,select'));
+      const index = controls.indexOf(document.activeElement as HTMLElement);
+      if (event.shiftKey && index===0) {
+        controls.at(-1)?.focus();
+        event.preventDefault();
+      } else if (!event.shiftKey && index===controls.length-1) {
+        controls[0]?.focus();
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('keydown',key,true);
+    return ()=>window.removeEventListener('keydown',key,true);
+  },[onClose]);
+
+  const save = () => {
+    try { onSave(validateConfig(draft)); }
+    catch (error) { setError((error as Error).message); }
+  };
+
+  return <div className="shade">
+    <div className="modal" ref={ref} role="dialog" aria-modal="true" aria-label="Player settings">
+      <h2>Player settings</h2>
+      <label>Starting score <span>points</span><input type="number" min="0" max={maxStartingScore} step="any"
+        value={draft.startingScore} onChange={e=>setDraft({...draft,startingScore:Number(e.target.value)})}/></label>
+      <label>Additional latency <span>milliseconds</span><input type="number" min="0" max="1000" step="1"
+        value={draft.latencyMs} onChange={e=>setDraft({...draft,latencyMs:Number(e.target.value)})}/></label>
+      <label>Physics profile
+        <select value={draft.physicsProfile ?? dalraeProfileId}
+          onChange={e=>setDraft({...draft,physicsProfile:e.target.value as PhysicsProfileId})}>
+          {physicsProfileIds.map(id=><option key={id} value={id}>
+            {physicsProfileNames[id]}{id===calibratedProfileId ? ' (recommended)' : ''}
+          </option>)}
+        </select>
+      </label>
+      <p className="note">Each food pickup adds 10 points. Turn latency varies by up to 15 ms around the entered delay, with a minimum of 0 ms. Physics changes apply on the next run.</p>
+      {error && <p className="error">{error}</p>}
+      <div className="actions">{button('Cancel',onClose)}{button('Save settings',save,'primary')}</div>
+    </div>
+  </div>;
+}
+
 type EditorDrag =
   | {kind:'wall-edge'; edge:WallEdge; start:Point; original:Obstacle}
   | {kind:'wall-move'|'wall-corner'; start:Point; original:Obstacle}
@@ -434,8 +483,8 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
             <input type="number" min="0" step="any" value={draft.countdown ?? 0}
               onChange={e=>change(r=>{r.countdown=Number(e.currentTarget.value)})}/>
           </label>
-          {stored.local.personalBest && !sameCourse(stored.definition,draft) &&
-            <p className="note">Saving this course change resets its personal best.</p>}
+          {stored.local.personalBests && !sameCourse(stored.definition,draft) &&
+            <p className="note">Saving this course change resets its personal bests.</p>}
           <label>Gamemode<select value={gameMode} onChange={e=>{
             const selectedMode = e.currentTarget.value as GameMode;
             if (selectedMode !== gameMode) setPendingMode({mode:selectedMode});
@@ -492,8 +541,9 @@ function Diagnostics({run,metrics,open,onClose}:{
 }){
   const surface = open ? run.activeBoost ?? findBoostSurface(run, Infinity) : null;
   const surfaceBoost = !run.result && run.time > 0 && run.activeBoost !== null;
-  const foodBoost = !run.result && run.referenceTick.foodBoostActive;
+  const foodBoost = !run.result && run.bodyState.foodBoostActive;
   const boost = surfaceBoost ? (foodBoost ? 'Surface + food combo' : 'Surface') : foodBoost ? 'Food combo' : 'Off';
+  const profileName = physicsProfileNames[run.config.physicsProfile ?? dalraeProfileId];
   const delays = metrics.turnDelaysMs;
   const count = delays.length;
   const formatDelay = (delay?:number) => delay === undefined ? '—' : `${delay.toFixed(1)} ms`;
@@ -504,9 +554,15 @@ function Diagnostics({run,metrics,open,onClose}:{
       {button('Close',onClose,'','I')}
     </div>
     <dl>
+      <dt>Physics profile</dt><dd>{profileName}</dd>
       <dt>Speed</dt><dd>{run.speed.toFixed(2)} units/s</dd>
+      {run.rubbing && <>
+        <dt>Rubbing charge</dt><dd>{run.rubbing.charge.toFixed(3)}</dd>
+        <dt>Rubbing target speed</dt><dd>{run.rubbing.targetSpeed.toFixed(2)} units/s</dd>
+        {run.bodyState.foodSpeed>0 && <><dt>Food speed (provisional)</dt><dd>+{run.bodyState.foodSpeed.toFixed(2)} units/s</dd></>}
+      </>}
       <dt>Boosting</dt><dd>{boost}</dd>
-      <dt>Boost surface distance</dt><dd>{surface ? `${surface.distance.toFixed(3)} units` : '—'}</dd>
+      <dt>Eligible surface distance</dt><dd>{surface ? `${surface.distance.toFixed(3)} units` : '—'}</dd>
       <dt>FPS</dt><dd>{metrics.fps === null ? '—' : Math.round(metrics.fps)}</dd>
       <dt title="From the browser key event to the first canvas draw showing the turn.">Keypress to turn</dt>
       <dd>{formatDelay(delays.at(-1))}</dd>
@@ -518,12 +574,13 @@ function Diagnostics({run,metrics,open,onClose}:{
 
 type TraceRecordingSession = {run:SimulationState; apply:(points:Point[])=>void};
 
-function personalBestSummary(map:StoredRoom) {
-  const best = map.local.personalBest;
+function personalBestSummary(map:StoredRoom, physics = map.local.config.physicsProfile ?? dalraeProfileId) {
+  const best = map.local.personalBests?.[physics];
+  const profile = physicsProfileNames[physics];
   switch (modeFor(map.definition)) {
-    case 'survival': return {label:'Best time',value:best?.mode==='survival' ? `${best.seconds.toFixed(2)} s` : '—'};
-    case 'tracer': return {label:'Best accuracy',value:best?.mode==='tracer' ? `${best.accuracy.toFixed(1)}%` : '—'};
-    case 'navigation': return {label:'Verification',value:best?.mode==='navigation' ? 'Verified' : 'Not verified'};
+    case 'survival': return {label:'Best time',profile,value:best?.mode==='survival' ? `${best.seconds.toFixed(2)} s` : '—'};
+    case 'tracer': return {label:'Best accuracy',profile,value:best?.mode==='tracer' ? `${best.accuracy.toFixed(1)}%` : '—'};
+    case 'navigation': return {label:'Verification',profile,value:best?.mode==='navigation' ? 'Verified' : 'Not verified'};
     case 'freestyle': return null;
   }
 }
@@ -532,6 +589,7 @@ function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return load
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const chosenBest = chosen && personalBestSummary(chosen);
 const run = recording?.run ?? gameRun;
+const runBest = chosen && gameRun && gameRun.result ? personalBestSummary(chosen,gameRun.config.physicsProfile ?? dalraeProfileId) : null;
 const hudAccuracy = run?.trace ? (run.result ? traceAccuracy(run.trace) : liveTraceAccuracy(run.trace)) : null;
 const playing = screen==='game' || recording!==null;
 const [countdownRemaining,setCountdownRemaining] = useState(0);
@@ -592,10 +650,14 @@ const finish = (s:SimulationState) => {
     return;
   }
   if (!chosen || !s.result || !sameCourse(chosen.definition,s.room)) return;
-  const personalBest = bestAfterRun(chosen.local.personalBest,s);
-  if (s.result.kind!=='death' && personalBest===chosen.local.personalBest) return;
+  const physics = s.config.physicsProfile ?? dalraeProfileId;
+  const previousBest = chosen.local.personalBests?.[physics];
+  const personalBest = bestAfterRun(previousBest,s);
+  if (s.result.kind!=='death' && personalBest===previousBest) return;
   const lastDeath = s.result.kind==='death' ? {...s.result.position} : chosen.local.lastDeath;
-  update({...chosen,local:{...chosen.local,lastDeath,personalBest}});
+  const personalBests = personalBest && personalBest!==previousBest
+    ? {...chosen.local.personalBests,[physics]:personalBest} : chosen.local.personalBests;
+  update({...chosen,local:{...chosen.local,lastDeath,personalBests}});
 };
 const finishRecording = (timestamp = performance.now()) => {
   const elapsed = timestamp/1000-baseTimeRef.current;
@@ -794,7 +856,7 @@ return <>
                 <span className="map-name">{map.definition.name}</span>
                 <span className="map-mode">{gameModeNames[modeFor(map.definition)]}</span>
               </span>
-              {best && <span className="map-record">{best.label!=='Verification' && <>{best.label} </>}<strong>{best.value}</strong></span>}
+              {best && <span className="map-record">{best.label!=='Verification' && <>{best.label} </>}<strong>{best.value}</strong><span className="map-record-profile">{best.profile}</span></span>}
             </button>
             <button type="button" className="map-star" aria-label={`Star ${map.definition.name}`}
               aria-pressed={map.local.starred === true} title={map.local.starred ? 'Unstar map' : 'Star map'}
@@ -824,6 +886,7 @@ return <>
           <dl className="map-details">
             <div><dt>Gamemode</dt><dd>{gameModeNames[modeFor(chosen.definition)]}</dd></div>
             <div><dt>Arena size</dt><dd>{chosen.definition.arena.width} × {chosen.definition.arena.height} units</dd></div>
+            <div><dt>Physics</dt><dd>{physicsProfileNames[chosen.local.config.physicsProfile ?? dalraeProfileId]}</dd></div>
             {chosenBest && <div><dt>{chosenBest.label}</dt><dd>{chosenBest.value==='—' ? 'No runs yet' : chosenBest.value}</dd></div>}
           </dl>
         </header>
@@ -839,8 +902,8 @@ return <>
   {screen==='editor' && chosen && <div hidden={recording!==null}>
     <Editor key={chosen.id} stored={chosen} colors={colors} onRecordTrace={startRecording}
       onSave={definition=>{
-        const personalBest = sameCourse(chosen.definition,definition) ? chosen.local.personalBest : undefined;
-        if(update({...chosen,definition,local:{...chosen.local,personalBest}}))setScreen(returnScreen);
+        const personalBests = sameCourse(chosen.definition,definition) ? chosen.local.personalBests : undefined;
+        if(update({...chosen,definition,local:{...chosen.local,personalBests}}))setScreen(returnScreen);
       }} onCancel={()=>setScreen(returnScreen)}/>
   </div>}
   {playing && run && <div className="screen game">
@@ -850,7 +913,7 @@ return <>
     <div className="game-overlay">
       <header className="game-hud">
         <dl className="game-status">
-          <div><dt>Length</dt><dd>{Math.floor(run.referenceTick.score + 1e-9).toLocaleString()}</dd></div>
+          <div><dt>Length</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>
           {run.mode==='survival' && <div><dt>Time</dt><dd>{time.toFixed(2)} <small>s</small></dd></div>}
           {run.trace && <div><dt>Accuracy</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
         </dl>
@@ -898,7 +961,7 @@ return <>
           <span><i aria-hidden="true" style={{borderColor:traceReviewColors.target,borderTopStyle:'dashed'}}/>Target path</span>
           <span><i aria-hidden="true" style={{borderColor:traceReviewColors.traveled}}/>Your path</span>
         </p>}
-        {chosen && chosenBest && sameCourse(chosen.definition,run.room) && <p>{chosenBest.label} · {chosenBest.value}</p>}
+        {chosen && runBest && sameCourse(chosen.definition,run.room) && <p>{runBest.label} · {runBest.value} <small>({runBest.profile})</small></p>}
       </div>
       <div className="actions">
         {button('Reset view',()=>resetRunViewRef.current?.())}

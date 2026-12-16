@@ -92,7 +92,7 @@ if (selectedWall && handlePixelSize) {
 }
 const traceReview = run?.result && run.trace;
 if (!traceReview) paintMode(ctx,room,run,modePixel,appearance?.editor);
-const food = run ? run.referenceTick.food : room.food;
+const food = run ? run.bodyState.food : room.food;
 if (food?.length) {
   ctx.fillStyle = '#f6c874';
   ctx.beginPath();
@@ -120,7 +120,7 @@ if (run) {
   ctx.lineJoin = 'round';
   if (appearance?.displayMode !== 'tracer') {
     // Score sets the width immediately. The visible path may still be growing.
-    const width = run.profile.dimensions.thicknessForLength(run.referenceTick.targetLength);
+    const width = run.profile.growth.thicknessForLength(run.bodyState.targetLength);
     ctx.strokeStyle = colors.body;
     ctx.lineCap = 'round';
     ctx.lineWidth = width;

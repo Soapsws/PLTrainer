@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { defaultConfig, modeFor, newRoom, roomJSON, validateRoom, type Hotspot } from '../domain/model.ts';
 import { moveTraceCorner, snapTracePoint } from '../editor/trace-path.ts';
 import { defaultProfile } from '../physics/profile.ts';
-import { advanceTo, createRun, createTraceRecording, endTraceRecording, queueDirection } from './engine.ts';
+import { advanceTo, endTraceRecording, queueDirection } from './engine.ts';
+import { createRunWithoutJitter as createRun, createTraceRecordingWithoutJitter as createTraceRecording } from './run-test-fixtures.ts';
 import { hotspotPhase, liveTraceAccuracy, traceAccuracy } from './modes.ts';
 
 function openRoom() {
@@ -30,7 +31,7 @@ test('Tracer matches the same ordered route at different speeds and penalizes an
   assert.deepEqual(validateRoom(JSON.parse(roomJSON(map))),map);
   assert.deepEqual(map.spawn,openRoom().spawn);
   for (const speed of [1.5,3]) {
-    const profile = {...defaultProfile, tick:undefined, movement:{...defaultProfile.movement,baseSpeed:speed}};
+    const profile = {...defaultProfile, food:undefined, movement:{...defaultProfile.movement,baseSpeed:speed}};
     const exact = createRun(map,defaultConfig,profile);
     assert.deepEqual(exact.head,{x:8,y:8});
     assert.deepEqual(exact.room.spawn,map.spawn);

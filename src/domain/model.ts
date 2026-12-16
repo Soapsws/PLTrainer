@@ -1,4 +1,3 @@
-import { referenceScoreForLength } from '../physics/reference.ts';
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Point = { x: number; y: number };
 export type Rect = Point & { width: number; height: number };
@@ -13,12 +12,17 @@ export type Hotspot = Point & {
   id:string; radius:number; start:number; warning:number; active:number; repeat?:number;
 };
 export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; hotspots?:Hotspot[] };
-export type RunConfig = { startingScore: number; latencyMs: number };
+export const dalraeProfileId = 'dalrae-local-1';
+export const calibratedProfileId = 'calibrated-rubbing-v1';
+export const physicsProfileIds = [calibratedProfileId,dalraeProfileId] as const;
+export type PhysicsProfileId = typeof physicsProfileIds[number];
+export type RunConfig = { startingScore: number; latencyMs: number; physicsProfile?: PhysicsProfileId };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
   | {mode:'tracer'; accuracy:number}
   | {mode:'navigation'};
-export type RoomLocalState = { config: RunConfig; lastDeath: Point | null; starred?: boolean; personalBest?: PersonalBest };
+export type PersonalBests = Partial<Record<PhysicsProfileId,PersonalBest>>;
+export type RoomLocalState = { config: RunConfig; lastDeath: Point | null; starred?: boolean; personalBests?: PersonalBests };
 export type StoredRoom = { id: string; definition: RoomDefinition; local: RoomLocalState };
 export const defaultConfig: RunConfig = { startingScore: 0, latencyMs: 0 };
 export const directions: Direction[] = ['up','down','left','right'];
@@ -156,16 +160,20 @@ export function validateRoom(value: unknown): RoomDefinition {
     goal: mode !== 'navigation' ? null : {x:v.goal.x,y:v.goal.y,width:v.goal.width,height:v.goal.height}
   };
 }
-export const maxStartingScore = referenceScoreForLength(200);
+// Trainer input limit in points, independent of the profile’s growth curve.
+export const maxStartingScore = 6600;
 
 export function validateConfig(config: RunConfig): RunConfig {
-  const {startingScore, latencyMs} = config;
+  const {startingScore, latencyMs, physicsProfile} = config;
   if (!finite(startingScore) || startingScore < 0 || startingScore > maxStartingScore) {
     throw new Error(`Starting score must be 0–${maxStartingScore} points`);
   }
   if (!finite(latencyMs) || latencyMs < 0 || latencyMs > 1000) {
     throw new Error('Latency must be 0–1000 ms');
   }
-  return {startingScore, latencyMs};
+  if (physicsProfile !== undefined && !physicsProfileIds.includes(physicsProfile)) {
+    throw new Error('Unknown physics profile');
+  }
+  return {startingScore, latencyMs, ...(physicsProfile === undefined ? {} : {physicsProfile})};
 }
 export function roomJSON(room: RoomDefinition): string { return JSON.stringify(room,null,2)+'\n'; }

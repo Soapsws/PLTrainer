@@ -1,4 +1,4 @@
-# Vector / Lab
+# Movement trainer
 
 An original offline movement practice tool. Requires Node 20.19+.
 
@@ -16,7 +16,7 @@ A fresh library includes seven starter maps. **Tracer switchbacks** and **Surviv
 
 Every map has a **Countdown** field in seconds in the editor. The default is 0. The run timer, movement, and Survival hotspot timing start when the countdown finishes. During play, the arena fills the browser viewport, with the HUD and results on translucent overlays.
 
-Personal bests are saved per map in the browser and shown in the map preview and end-run panel. Survival tracks longest time, Tracer tracks highest path accuracy on ended attempts, and Navigation is verified when you reach the goal. Freestyle has no personal best. Saving changes to the course resets its record. Renaming a map or changing its countdown keeps the record.
+Personal bests are saved per map and physics profile in the browser and shown in the Maps list, preview, and end-run panel. Survival tracks longest time, Tracer tracks highest path accuracy on ended attempts, and Navigation is verified when you reach the goal. Freestyle has no personal best. Saving changes to the course resets its record. Renaming a map or changing its countdown keeps the record.
 
 ## Gamemodes
 
@@ -31,9 +31,9 @@ Changing gamemodes asks for confirmation and removes the outgoing mode’s goal,
 
 ## Provisional rules
 
-The default provisional physics uses the pinned Dalrae reference. See [REFERENCE_PHYSICS.md](REFERENCE_PHYSICS.md) for the normalized values, turn behavior, and local practice rules. See [CALIBRATION.md](CALIBRATION.md) for earlier gameplay measurements.
+**Calibrated rubbing v1** is selected for new maps. **Dalrae reference** remains available in Player settings and remains selected for existing maps with no saved profile choice. Changing the selection applies on the next run. The rubbing model is calibrated on food-free telemetry. Food speed remains provisional and is added separately. See [CALIBRATION.md](CALIBRATION.md) for the measured and fitted values and [REFERENCE_PHYSICS.md](REFERENCE_PHYSICS.md) for the fallback and shared mechanics.
 
-Player settings use starting score. Zero points starts with a 2-unit body, and each 10 points adds 0.30 units. If the full starting body cannot fit behind the spawn, the tail stays at the end of the available space while the body grows to the configured length. The body has its score-based width from spawn. Existing player sizes are converted when loaded. Additional latency is in milliseconds and adds to local input and display delay.
+Player settings use starting score. Zero points starts with a 2-unit body, and each 10 points adds 0.30 units. If the full starting body cannot fit behind the spawn, the tail stays at the end of the available space while the body grows to the configured length. The body has its score-based width from spawn. Existing player sizes are converted when loaded. Additional latency sets the nominal local input delay in milliseconds. Each accepted turn samples up to 15 ms of jitter on either side of that delay, with a floor of 0 ms.
 
 For food practice, add an optional `"food": [{"x": 10, "y": 8}]` field to a room's JSON. Positions use the same world units as obstacles. Pickups reset with each run.
 

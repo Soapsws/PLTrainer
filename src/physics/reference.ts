@@ -1,9 +1,11 @@
+import { clientCoordinatesPerWorldUnit } from './world-units.ts';
+
 /** Dalrae1/Powerline.io, commit 166621ad6b08d1ab68f2be041b0fdaae1e4ae3ff.
  * Server constants are converted to grid intervals and seconds at the boundary.
  */
 export const dalraeUnits = {
   serverUnitsPerGridInterval: 5,
-  clientUnitsPerGridInterval: 50,
+  clientUnitsPerGridInterval: clientCoordinatesPerWorldUnit,
   updateSeconds: 0.1,
   movementMultiplierPerUpdate: 3,
   baseSpeedCoefficient: 0.25,

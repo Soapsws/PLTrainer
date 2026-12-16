@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newRoom,type PersonalBest} from '../domain/model.ts';
+import {calibratedProfileId,dalraeProfileId,newRoom,type PersonalBest} from '../domain/model.ts';
 import {referenceLengthForScore} from '../physics/reference.ts';
 import {loadRooms,makeStored,saveRooms} from './repository.ts';
 
@@ -14,6 +14,7 @@ test('legacy stored lengths convert to score without changing body size',()=>{
     assert.equal(rooms[0].definition.name,'Stored room');
     assert.equal(referenceLengthForScore(rooms[0].local.config.startingScore),4);
     assert.equal(rooms[0].local.config.latencyMs,42);
+    assert.equal(rooms[0].local.config.physicsProfile,dalraeProfileId);
     assert.deepEqual(rooms[0].local.lastDeath,{x:12,y:6});
   }finally{if(original)Object.defineProperty(globalThis,'localStorage',original);else delete (globalThis as {localStorage?:Storage}).localStorage}
 });
@@ -27,7 +28,7 @@ test('existing libraries get both new maps once and can delete them normally',()
   }});
   try {
     const loaded = loadRooms();
-    assert.deepEqual(loaded[0],existing);
+    assert.deepEqual(loaded[0],{...existing,local:{...existing.local,config:{...existing.local.config,physicsProfile:dalraeProfileId}}});
     assert.deepEqual(loaded.slice(1).map(map=>map.definition.name),['Tracer switchbacks','Survival bloom']);
     saveRooms(loaded.slice(0,2));
     assert.deepEqual(loadRooms().map(map=>map.id),loaded.slice(0,2).map(map=>map.id));
@@ -50,13 +51,41 @@ test('personal bests survive reload without being included in map definitions',(
     const maps = records.map(personalBest=>{
       const stored = makeStored({...newRoom(),mode:personalBest.mode,
         goal:{x:33,y:12,width:2,height:3},trace:[{x:5,y:14},{x:6,y:14}]});
-      stored.local.personalBest = personalBest;
+      stored.local.personalBests = {[calibratedProfileId]:personalBest};
       return stored;
     });
     saveRooms(maps);
     const reloaded = loadRooms();
-    assert.deepEqual(reloaded.map(map=>map.local.personalBest),records);
-    assert.ok(reloaded.every(map=>!('personalBest' in map.definition)));
+    assert.deepEqual(reloaded.map(map=>map.local.personalBests?.[calibratedProfileId]),records);
+    assert.ok(reloaded.every(map=>map.local.config.physicsProfile===calibratedProfileId));
+    assert.ok(reloaded.every(map=>!('personalBests' in map.definition) && !('physicsProfile' in map.definition)));
+  } finally {
+    if (original) Object.defineProperty(globalThis,'localStorage',original);
+    else delete (globalThis as {localStorage?:Storage}).localStorage;
+  }
+});
+
+test('legacy bests remain Dalrae records after selecting calibrated physics',()=>{
+  const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const previousBest = {mode:'survival',seconds:9};
+  const map = makeStored({...newRoom(),mode:'survival'});
+  const {physicsProfile,...legacyConfig} = map.local.config;
+  let saved = JSON.stringify({version:2,rooms:[{...map,local:{...map.local,config:legacyConfig,personalBest:previousBest}}]});
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:()=>saved, setItem:(_key:string,value:string)=>{saved=value},
+  }});
+  try {
+    const [loaded] = loadRooms();
+    assert.equal(loaded.local.config.physicsProfile,dalraeProfileId);
+    loaded.local.config.physicsProfile = calibratedProfileId;
+    loaded.local.personalBests![calibratedProfileId] = {mode:'survival',seconds:3};
+    saveRooms([loaded]);
+    const [reloaded] = loadRooms();
+    assert.equal(reloaded.local.config.physicsProfile,calibratedProfileId);
+    assert.deepEqual(reloaded.local.personalBests,{
+      [dalraeProfileId]:previousBest,
+      [calibratedProfileId]:{mode:'survival',seconds:3},
+    });
   } finally {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
     else delete (globalThis as {localStorage?:Storage}).localStorage;

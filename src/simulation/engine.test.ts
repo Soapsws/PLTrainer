@@ -1,4 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {defaultProfile} from '../physics/profile.ts';import {advanceTo,createRun,findBoostSurface,queueDirection} from './engine.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {defaultProfile} from '../physics/profile.ts';import { advanceTo, createRun as createJitteredRun, findBoostSurface, queueDirection } from './engine.ts';
+import { createRunWithoutJitter as createRun } from './run-test-fixtures.ts';
 const room=()=>{const r=newRoom();r.obstacles=[];r.goal=null;r.spawn={x:10,y:10,direction:'right'};return r};
 test('a long gap between frames allows steering afterward if the run survives', () => {
   const s = createRun(room(), {startingScore:0, latencyMs:0});
@@ -28,14 +29,14 @@ test('a 4,000-point starting body grows from the arena edge until full length', 
   r.arena.width = 180;
   const s = createRun(r, {startingScore:4000, latencyMs:0});
   const anchor = {x:0, y:10};
-  assert.equal(s.referenceTick.targetLength, 122);
+  assert.equal(s.bodyState.targetLength, 122);
   assert.deepEqual(s.body.at(-1), anchor);
   advanceTo(s, 74);
   assert.equal(s.result, null);
   assert.deepEqual(s.body.at(-1), anchor);
-  assert.ok(Math.abs(s.referenceTick.visualLength - 121) < 1e-8);
+  assert.ok(Math.abs(s.bodyState.visualLength - 121) < 1e-8);
   advanceTo(s, 75);
-  assert.equal(s.referenceTick.visualLength, 122);
+  assert.equal(s.bodyState.visualLength, 122);
   assert.ok(Math.abs(s.body.at(-1)!.x - .5) < 1e-8);
 });
 
@@ -47,9 +48,9 @@ test('a wall behind spawn anchors the tail through a corner during growth', () =
   advanceTo(s, 1.5);
   assert.equal(s.result, null);
   assert.deepEqual(s.body.at(-1), {x:8, y:10});
-  assert.ok(Math.abs(s.referenceTick.visualLength - 4.25) < 1e-8);
+  assert.ok(Math.abs(s.bodyState.visualLength - 4.25) < 1e-8);
   advanceTo(s, 2.5);
-  assert.equal(s.referenceTick.visualLength, 5);
+  assert.equal(s.bodyState.visualLength, 5);
   assert.ok(Math.abs(s.body.at(-1)!.x - 8.75) < 1e-8);
 });
 test('input time independent of render intervals',()=>{const a=createRun(room(),{startingScore:95,latencyMs:0}),b=createRun(room(),{startingScore:95,latencyMs:0});queueDirection(a,'down',.23);queueDirection(b,'down',.23);advanceTo(a,1);for(let i=1;i<=120;i++)advanceTo(b,i/120);assert.ok(Math.abs(a.head.x-b.head.x)<1e-6);assert.ok(Math.abs(a.head.y-b.head.y)<1e-6)});
@@ -61,7 +62,7 @@ test('a single opposite input is rejected', () => {
   assert.equal(s.lastTurnAt, null);
 });
 
-test('isolated turns execute on the key timestamp with default latency', () => {
+test('isolated turns execute on the key timestamp with zero latency and jitter', () => {
   const s = createRun(room(), {startingScore:95, latencyMs:0});
   queueDirection(s, 'up', .101);
   advanceTo(s, .1);
@@ -69,6 +70,51 @@ test('isolated turns execute on the key timestamp with default latency', () => {
   advanceTo(s, .101);
   assert.equal(s.direction, 'up');
   assert.ok(Math.abs(s.lastTurnAt! - .101) < 1e-9);
+});
+
+test('turn jitter is bounded by half the profile interval and never makes latency negative',()=>{
+  const profile = {...defaultProfile,timing:{...defaultProfile.timing,minimumTurnInterval:.02}};
+  for (const [latencyMs,sample,expected] of [[40,-1,.130],[40,1,.150],[0,-1,.100],[0,1,.110]] as const) {
+    let draws = 0;
+    const run = createJitteredRun(room(),{startingScore:0,latencyMs},profile,(minimum,maximum)=>{
+      draws++;
+      assert.equal(minimum,-Math.min(latencyMs/1000,.01));
+      assert.equal(maximum,.01);
+      return sample;
+    });
+    queueDirection(run,'left',.09);
+    queueDirection(run,'up',.1);
+    advanceTo(run,.2);
+    assert.equal(draws,1);
+    assert.ok(Math.abs(run.lastTurnAt!-expected)<1e-9);
+  }
+});
+
+test('opposing jitter values cannot reorder queued corners or bypass turn spacing',()=>{
+  const profile = {...defaultProfile,timing:{...defaultProfile.timing,rapidInputDelay:0}};
+  const makeRun = () => {
+    const offsets = [.015,-.015];
+    const run = createJitteredRun(room(),{startingScore:0,latencyMs:30},profile,()=>offsets.shift()!);
+    queueDirection(run,'down',.1);
+    queueDirection(run,'right',.101);
+    return run;
+  };
+  const run = makeRun();
+  advanceTo(run,.1449);
+  assert.equal(run.lastTurnAt,null);
+  advanceTo(run,.145);
+  assert.equal(run.direction,'down');
+  assert.equal(run.lastTurnInputAt,.1);
+  advanceTo(run,.1749);
+  assert.equal(run.direction,'down');
+  advanceTo(run,.175);
+  assert.equal(run.direction,'right');
+  assert.equal(run.lastTurnInputAt,.101);
+
+  const frames = makeRun();
+  for (let i=1;i<=30;i++) advanceTo(frames,i*.01);
+  advanceTo(run,.3);
+  assert.ok(Math.hypot(run.head.x-frames.head.x,run.head.y-frames.head.y)<1e-9);
 });
 
 test('executed turns keep their own key timestamp even when a late input is clamped', () => {
@@ -156,7 +202,7 @@ test('boost only from boostable surface',()=>{const r=room();r.obstacles=[{id:'r
 test('injected timing profile changes execution time',()=>{const p={...defaultProfile,timing:{...defaultProfile.timing,scheduleInput:(t:number)=>t+.4}};const s=createRun(room(),{startingScore:95,latencyMs:100},p);queueDirection(s,'down',.2);advanceTo(s,.3);assert.equal(s.direction,'right');advanceTo(s,.7);assert.equal(s.direction,'down')});
 test('point head passes with visible body overlap until centerline reaches solid obstacle',()=>{const r=room();r.obstacles=[{id:'near',x:11,y:10.02,width:1,height:2,boostable:false}];const s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result,null);assert.ok(s.head.x>11)});
 test('death position and marker coordinate are the exact obstacle boundary crossing',()=>{const r=room();r.obstacles=[{id:'wall',x:11,y:9,width:.001,height:2,boostable:false}];const s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-11)<1e-10);assert.deepEqual(s.result?.position,s.head)});
-test('room boundary is hit at the actual boundary, independent of zoom and thickness',()=>{const r=room();r.arena.width=12;const p={...defaultProfile,dimensions:{...defaultProfile.dimensions,thicknessForLength:()=>4,zoomForLength:()=>100}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,2);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-12)<1e-10)});
+test('room boundary is hit at the actual boundary, independent of zoom and thickness',()=>{const r=room();r.arena.width=12;const p={...defaultProfile,growth:{...defaultProfile.growth,thicknessForLength:()=>4},camera:{...defaultProfile.camera,scaleForLength:()=>100}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,2);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-12)<1e-10)});
 test('self crossing hits the older body centerline but close parallel movement survives',()=>{const r=room();r.spawn.x=30;const s=createRun(r,{startingScore:600,latencyMs:0});s.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:12},{x:8,y:12},{x:8,y:10}];s.head={x:10,y:10};s.direction='right';advanceTo(s,1.5);assert.equal(s.result?.kind,'death');assert.equal(s.result?.detail,'self');assert.ok(Math.abs(s.head.x-12)<1e-10);
   const t=createRun(r,{startingScore:600,latencyMs:0});t.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:10.04},{x:8,y:10.04},{x:8,y:10}];t.head={x:10,y:10};t.direction='right';advanceTo(t,.4);assert.equal(t.result,null)});
 test('active boost source follows eligible surface and clears while speed decays',()=>{const r=room();r.obstacles=[{id:'rail',x:10,y:10.15,width:2,height:.2,boostable:true}];const s=createRun(r,{startingScore:95,latencyMs:0});assert.equal(s.activeBoost?.id,'rail');advanceTo(s,1.72);assert.equal(s.activeBoost,null);assert.ok(s.speed>defaultProfile.movement.baseSpeed)});
@@ -177,7 +223,7 @@ test('following any arena border preserves base speed and shows no boost source'
     assert.equal(run.speed,defaultProfile.movement.baseSpeed);
   }
 });
-test('maximum provisional speed cannot tunnel through a thin obstacle',()=>{const r=room();r.obstacles=[{id:'thin',x:10.025,y:9,width:.0001,height:2,boostable:false}];const p={...defaultProfile,movement:{...defaultProfile.movement,baseSpeed:9.7,advanceSpeed:()=>9.7}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,1/240);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-10.025)<1e-10)});
+test('maximum provisional speed cannot tunnel through a thin obstacle',()=>{const r=room();r.obstacles=[{id:'thin',x:10.025,y:9,width:.0001,height:2,boostable:false}];const p={...defaultProfile,movement:{...defaultProfile.movement,baseSpeed:9.7}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,1/240);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-10.025)<1e-10)});
 
 test('nearer surface accelerates faster without changing the speed ceiling',()=>{
   const rail={id:'rail',x:8,y:10.2,width:20,height:.2,boostable:true};
@@ -206,14 +252,14 @@ test('reference pickups collect after the tick speed update and grow by traveled
   r.food=Array.from({length:6},(_,i)=>({x:10.15+i*.01,y:10}));
   const s=createRun(r,{startingScore:0,latencyMs:0});
   advanceTo(s,.1);
-  assert.equal(s.referenceTick.food.length,0);
-  assert.equal(s.referenceTick.score,60);
+  assert.equal(s.bodyState.food.length,0);
+  assert.equal(s.bodyState.score,60);
   assert.equal(r.food.length,6);
-  assert.ok(Math.abs(s.referenceTick.targetLength-3.8)<1e-10);
-  assert.equal(s.referenceTick.visualLength,2);
+  assert.ok(Math.abs(s.bodyState.targetLength-3.8)<1e-10);
+  assert.equal(s.bodyState.visualLength,2);
   assert.equal(s.speed,1.5);
   advanceTo(s,.2);
-  assert.ok(Math.abs(s.referenceTick.visualLength-2.15)<1e-10);
+  assert.ok(Math.abs(s.bodyState.visualLength-2.15)<1e-10);
   assert.ok(Math.abs(s.speed-1.512)<1e-10);
   assert.ok(Math.abs(s.head.x-s.body.at(-1)!.x-2.15)<1e-10);
 });
