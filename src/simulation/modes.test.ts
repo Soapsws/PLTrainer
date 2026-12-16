@@ -4,7 +4,7 @@ import { defaultConfig, modeFor, newRoom, roomJSON, validateRoom, type Hotspot }
 import { moveTraceCorner, snapTracePoint } from '../editor/trace-path.ts';
 import { defaultProfile } from '../physics/profile.ts';
 import { advanceTo, createRun, createTraceRecording, endTraceRecording, queueDirection } from './engine.ts';
-import { hotspotPhase, traceAccuracy } from './modes.ts';
+import { hotspotPhase, liveTraceAccuracy, traceAccuracy } from './modes.ts';
 
 function openRoom() {
   return {...newRoom(), obstacles:[], spawn:{x:5,y:10,direction:'right' as const}};
@@ -48,6 +48,22 @@ test('Tracer matches the same ordered route at different speeds and penalizes an
   advanceTo(early,8);
   assert.equal(early.result?.kind,'completed');
   assert.ok(traceAccuracy(early.trace!) < 90);
+});
+
+test('Tracer live accuracy grades covered samples while final accuracy includes the full target',()=>{
+  const map = validateRoom({...openRoom(),mode:'tracer',trace:[{x:8,y:8},{x:16,y:8}]});
+  const run = createRun(map,defaultConfig);
+  const trace = run.trace!;
+  assert.equal(liveTraceAccuracy(trace),null);
+
+  advanceTo(run,1);
+  assert.equal(liveTraceAccuracy(trace)?.toFixed(1),'100.0');
+  assert.ok(traceAccuracy(trace)<25);
+
+  queueDirection(run,'down',1.2);
+  advanceTo(run,2.2);
+  assert.ok(liveTraceAccuracy(trace)!<90);
+  assert.ok(traceAccuracy(trace)<liveTraceAccuracy(trace)!);
 });
 
 test('Tracer retains the full route through a collision after the tail has passed earlier turns',()=>{

@@ -70,6 +70,10 @@ export function sampleTrace(trace:TraceRun, from:Point, to:Point, distanceBefore
   }
 }
 
+export function liveTraceAccuracy(trace:TraceRun) {
+  return trace.samplesTaken ? 100 * trace.earned / trace.samplesTaken : null;
+}
+
 export function traceAccuracy(trace:TraceRun) {
   const comparedLength = Math.max(trace.length,trace.traveledLength);
   return trace.sampleCount ? 100 * (trace.earned / trace.sampleCount) * (trace.length / comparedLength) : 0;

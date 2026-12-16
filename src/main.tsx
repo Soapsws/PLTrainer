@@ -6,7 +6,7 @@ import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-ha
 import { defaultColors, loadColors, saveColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
 import {traceReviewColors,type EditorOverlay} from './rendering/modes.ts';
-import {traceAccuracy} from './simulation/modes.ts';
+import {liveTraceAccuracy,traceAccuracy} from './simulation/modes.ts';
 import {bestAfterRun,sameCourse} from './rooms/personal-best.ts';
 const button = (label:string, fn:()=>void, cls='', shortcut?:string) =>
   <button type="button" className={cls} aria-keyshortcuts={shortcut} onClick={fn}>
@@ -532,6 +532,7 @@ function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return load
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const chosenBest = chosen && personalBestSummary(chosen);
 const run = recording?.run ?? gameRun;
+const hudAccuracy = run?.trace ? (run.result ? traceAccuracy(run.trace) : liveTraceAccuracy(run.trace)) : null;
 const playing = screen==='game' || recording!==null;
 const [countdownRemaining,setCountdownRemaining] = useState(0);
 const frameDiagnostics = useRef<FrameDiagnostics>({fps:null,turnDelaysMs:[]});
@@ -848,10 +849,11 @@ return <>
     </div>
     <div className="game-overlay">
       <header className="game-hud">
-        <div className="game-status">
-          <div className="run-room">{run.room.name} · {recording ? 'Recording trace' : gameModeNames[run.mode]}</div>
-          <div className="timer">{time.toFixed(2)} <small>s</small> <small>· Score {Math.floor(run.referenceTick.score + 1e-9).toLocaleString()}</small></div>
-        </div>
+        <dl className="game-status">
+          <div><dt>Length</dt><dd>{Math.floor(run.referenceTick.score + 1e-9).toLocaleString()}</dd></div>
+          {run.mode==='survival' && <div><dt>Time</dt><dd>{time.toFixed(2)} <small>s</small></dd></div>}
+          {run.trace && <div><dt>Accuracy</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
+        </dl>
         <div className="actions compact">
           {button(displayModeLabels[nextDisplayMode(displayMode)],()=>setDisplayMode(nextDisplayMode),'','T')}
           {button('Colors',()=>setModal('appearance'),'','C')}
