@@ -27,7 +27,6 @@ export function updateFoodTick(run: SimulationState) {
     speed:run.speed,
     foodSpeed:state.foodSpeed,
     rubbingSpeed:run.rubbing?.speed ?? run.speed,
-    rubDistance:run.activeBoost?.distance ?? null,
     combo:state.foodBoostActive,
   });
   run.speed = velocity.speed;

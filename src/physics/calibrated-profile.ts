@@ -1,4 +1,3 @@
-import { calibratedProfileId } from '../domain/model.ts';
 import { advanceRubbing, rubbingCalibration } from './calibrated-rubbing.ts';
 import { firstCollision, sourceAt } from './geometry.ts';
 import type { CornerEligibility, PhysicsProfile } from './profile.ts';
@@ -64,7 +63,6 @@ function nextFoodSpeed(foodSpeed:number, combo:boolean) {
 const speedWithFood = (speed:number,foodSpeed:number)=>speed+foodSpeed;
 
 export const calibratedProfile:PhysicsProfile = {
-  version:calibratedProfileId,
   movement:{
     baseSpeed:rubbingCalibration.baseSpeed,
     candidateHighSpeed:rubbingCalibration.speedAtFullCharge,
@@ -119,7 +117,7 @@ export const calibratedProfile:PhysicsProfile = {
   timing:{
     resolveTurn:resolveCardinalTurn,
     retainSpeedOnTurn:speed=>speed,
-    scheduleInput:(arrival,config)=>arrival+config.latencyMs/1000,
+    scheduleInput:(arrival,latencyMs)=>arrival+latencyMs/1000,
     predictTurnDistance:(distance,speed,delay)=>distance+speed*delay,
     ...provisionalTiming,
   },

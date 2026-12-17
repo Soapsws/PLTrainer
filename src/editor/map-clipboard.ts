@@ -1,4 +1,4 @@
-import { contains, hotspotBounds, insideArena, maxHotspots, modeFor, traceEndpoint, vector, type Hotspot, type Obstacle, type Point, type RoomDefinition } from '../domain/model.ts';
+import { contains, hotspotBounds, insideArena, maxHotspots, modeFor, roomGoal, vector, type Hotspot, type Obstacle, type Point, type RoomDefinition } from '../domain/model.ts';
 import { segmentRectFraction } from '../physics/geometry.ts';
 
 export type WallCopy = Pick<Obstacle,'width'|'height'|'boostable'>;
@@ -25,7 +25,7 @@ export function isEmptyPastePoint(room:RoomDefinition, point:Point, worldPerPixe
   const hitBox = {x:point.x-tolerance,y:point.y-tolerance,width:2*tolerance,height:2*tolerance};
   if (mode==='tracer') {
     const trace = room.trace ?? [];
-    const endpoint = traceEndpoint(trace,room.arena);
+    const endpoint = roomGoal(room);
     return !(endpoint && contains(endpoint,point)) && !trace.some((vertex,index)=>
       contains(hitBox,vertex) || (index>0 && segmentRectFraction(trace[index-1],vertex,hitBox)!==null));
   }

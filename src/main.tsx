@@ -1,13 +1,13 @@
 let startupError='';
-import React,{useEffect,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
-import{calibratedProfileId,cloneRoom,defaultConfig,hotspotBounds,physicsProfileIds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxStartingScore,newRoom,roomJSON,switchRoomMode,validateConfig,validateRoom,type Direction,type GameMode,type Obstacle,type PhysicsProfileId,type Point,type Rect,type RoomDefinition,type RunConfig,type StoredRoom}from'./domain/model.ts';
-import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{physicsProfileNames}from'./physics/profile.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
+import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
+import{cloneRoom,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
+import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
-import { defaultColors, loadColors, saveColors, type Colors } from './rendering/colors.ts';
+import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
 import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,type WallCopy} from './editor/map-clipboard.ts';
-import {traceReviewColors,type EditorOverlay} from './rendering/modes.ts';
-import {liveTraceAccuracy,traceAccuracy} from './simulation/modes.ts';
+import type {EditorOverlay} from './rendering/modes.ts';
+import {liveTraceAccuracy,traceAccuracy} from './simulation/trace-scoring.ts';
 import {bestAfterRun,sameCourse} from './rooms/personal-best.ts';
 import {formatArenaDimensions} from './physics/world-units.ts';
 const button = (label:string, fn:()=>void, cls='', shortcut?:string) =>
@@ -16,12 +16,12 @@ const button = (label:string, fn:()=>void, cls='', shortcut?:string) =>
   </button>;
 const displayModeLabels: Record<SnakeDisplayMode,string> = {
   snake:'Snake',
-  both:'Snake + Tracer',
-  tracer:'Tracer Only',
+  both:'Snake + X-Ray',
+  xray:'X-Ray Only',
 };
 
 const nextDisplayMode = (mode:SnakeDisplayMode):SnakeDisplayMode =>
-  mode === 'snake' ? 'both' : mode === 'both' ? 'tracer' : 'snake';
+  mode === 'snake' ? 'both' : mode === 'both' ? 'xray' : 'snake';
 
 function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef,allowNavigation=false,displayMode='snake',colors=defaultColors,editorOverlay}:{
   room:RoomDefinition;run?:SimulationState|null;selected?:string|null;
@@ -190,36 +190,93 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
       onMapClick(point,worldPerPixel,client);
     })}/>;
 }
-const colorFields: {key:keyof Colors; label:string}[] = [
-  {key:'body', label:'Line body'},
-  {key:'tracer', label:'Tracer'},
-  {key:'tracerHead', label:'Tracer head'},
-  {key:'wall', label:'Wall'},
-  {key:'wallBorder', label:'Wall border'},
-];
-
-function Appearance({colors,onChange,onClose}:{
+function Appearance({room,colors,onChange,onClose}:{
+  room:RoomDefinition;
   colors:Colors;
-  onChange:(colors:Colors)=>void;
+  onChange:(colors:Partial<Colors>)=>void;
   onClose:()=>void;
 }){
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(()=>{ref.current?.showModal()},[]);
+  const mode = modeFor(room);
+  const fields: [keyof Colors,string][] = [['body','Line body']];
+  if (mode==='tracer') fields.push(['tracer','X-Ray line'],['tracerHead','X-Ray head']);
+  if (room.obstacles.length) fields.push(['wall','Wall']);
+  fields.push(['wallBorder',room.obstacles.length ? 'Wall border' : 'Arena border']);
+  if ((mode==='navigation' && room.goal) || (mode==='tracer' && (room.trace?.length ?? 0)>=2)) {
+    fields.push(['endpoint','Endpoint']);
+  }
+  if (mode==='tracer' && (room.trace?.length ?? 0)>=2) {
+    fields.push(['targetPath','Target path'],['traveledPath','Your path']);
+  }
+  if (mode==='survival' && room.hotspots?.length) {
+    fields.push(['hotspotWarning','Hotspot warning'],['hotspotActive','Active hotspot']);
+  }
   return <dialog ref={ref} className="modal appearance" aria-labelledby="appearance-title"
     onCancel={event=>{event.preventDefault();onClose()}}>
-    <h2 id="appearance-title">Colors</h2>
-    <div className="color-fields">{colorFields.map(({key,label})=>
+    <h2 id="appearance-title">{room.name} colors</h2>
+    <div className="color-fields">{fields.map(([key,label])=>
       <label key={key}>
         {label}
         <input type="color" value={colors[key]}
-          onChange={event=>onChange({...colors,[key]:event.currentTarget.value})}/>
+          onChange={event=>onChange({[key]:event.currentTarget.value})}/>
         <span>{colors[key]}</span>
       </label>
     )}</div>
     <div className="actions">
-      {button('Reset colors',()=>onChange({...defaultColors}))}
+      {button('Reset colors',()=>onChange(Object.fromEntries(fields.map(([key])=>[key,defaultColors[key]]))))}
       {button('Done',onClose,'primary')}
     </div>
+  </dialog>;
+}
+
+type PlayerSettings = Pick<RoomDefinition,'startingScore'|'latencyMs'>;
+
+function PlayerSettingsFields({value,onChange}:{
+  value:PlayerSettings;
+  onChange:(settings:PlayerSettings)=>void;
+}){
+  return <>
+    <label>Starting score <span>points</span>
+      <input type="number" min="0" max={maxStartingScore} step="any" value={value.startingScore ?? 0}
+        onChange={event=>onChange({startingScore:Number(event.currentTarget.value)})}/>
+    </label>
+    <label>Additional latency <span>milliseconds</span>
+      <input type="number" min="0" max={maxLatencyMs} step="any" value={value.latencyMs ?? 0}
+        onChange={event=>onChange({latencyMs:Number(event.currentTarget.value)})}/>
+    </label>
+  </>;
+}
+
+function PlayerSettingsDialog({map,onClose,onSave}:{
+  map:StoredRoom;
+  onClose:()=>void;
+  onSave:(definition:RoomDefinition)=>void;
+}){
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [settings,setSettings] = useState<PlayerSettings>({
+    startingScore:map.definition.startingScore ?? 0,latencyMs:map.definition.latencyMs ?? 0,
+  });
+  const [error,setError] = useState('');
+  const definition = {...map.definition,...settings};
+  useEffect(()=>{dialog.current?.showModal()},[]);
+  return <dialog ref={dialog} className="modal appearance" aria-labelledby="player-settings-title"
+    onCancel={event=>{event.preventDefault();onClose()}}>
+    <h2 id="player-settings-title">Player settings · {map.definition.name}</h2>
+    <form onSubmit={event=>{
+      event.preventDefault();
+      try { onSave(validateRoom(definition)); }
+      catch (error) { setError((error as Error).message); }
+    }}>
+      <PlayerSettingsFields value={settings} onChange={next=>setSettings(previous=>({...previous,...next}))}/>
+      {map.local.personalBest && !sameCourse(map.definition,definition) &&
+        <p className="note">Saving these changes resets this map’s personal best.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        {button('Cancel',onClose)}
+        <button type="submit" className="primary">Save settings</button>
+      </div>
+    </form>
   </dialog>;
 }
 
@@ -268,65 +325,11 @@ function MapDialog({map,kind,onClose,onDelete,onDownload}:{
   </dialog>;
 }
 
-function Settings({config,onSave,onClose}:{
-  config:RunConfig; onSave:(config:RunConfig)=>void; onClose:()=>void;
-}) {
-  const [draft,setDraft] = useState({...config});
-  const [error,setError] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    ref.current?.querySelector('input')?.focus();
-    const key = (event:KeyboardEvent) => {
-      if (event.key==='Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-      if (event.key!=='Tab') return;
-      const controls = Array.from(ref.current!.querySelectorAll<HTMLElement>('button,input,select'));
-      const index = controls.indexOf(document.activeElement as HTMLElement);
-      if (event.shiftKey && index===0) {
-        controls.at(-1)?.focus();
-        event.preventDefault();
-      } else if (!event.shiftKey && index===controls.length-1) {
-        controls[0]?.focus();
-        event.preventDefault();
-      }
-    };
-    window.addEventListener('keydown',key,true);
-    return ()=>window.removeEventListener('keydown',key,true);
-  },[onClose]);
-
-  const save = () => {
-    try { onSave(validateConfig(draft)); }
-    catch (error) { setError((error as Error).message); }
-  };
-
-  return <div className="shade">
-    <div className="modal" ref={ref} role="dialog" aria-modal="true" aria-label="Player settings">
-      <h2>Player settings</h2>
-      <label>Starting score <span>points</span><input type="number" min="0" max={maxStartingScore} step="any"
-        value={draft.startingScore} onChange={e=>setDraft({...draft,startingScore:Number(e.target.value)})}/></label>
-      <label>Additional latency <span>milliseconds</span><input type="number" min="0" max="1000" step="1"
-        value={draft.latencyMs} onChange={e=>setDraft({...draft,latencyMs:Number(e.target.value)})}/></label>
-      <label>Physics profile
-        <select value={draft.physicsProfile ?? calibratedProfileId}
-          onChange={e=>setDraft({...draft,physicsProfile:e.target.value as PhysicsProfileId})}>
-          {physicsProfileIds.map(id=><option key={id} value={id}>
-            {physicsProfileNames[id]}{id===calibratedProfileId ? ' (recommended)' : ''}
-          </option>)}
-        </select>
-      </label>
-      <p className="note">Each food pickup adds 10 points. Turn latency varies by up to 15 ms around the entered delay, with a minimum of 0 ms. Physics changes apply on the next run.</p>
-      {error && <p className="error">{error}</p>}
-      <div className="actions">{button('Cancel',onClose)}{button('Save settings',save,'primary')}</div>
-    </div>
-  </div>;
-}
-
 type EditorDrag =
   | {kind:'wall-edge'; edge:WallEdge; start:Point; original:Obstacle}
   | {kind:'wall-move'|'wall-corner'; start:Point; original:Obstacle}
-  | {kind:'goal-move'|'goal-resize'; start:Point; original:Rect}
+  | {kind:'goal-move'; start:Point; original:Rect}
+  | {kind:'goal-edge'; edge:WallEdge; start:Point; original:Rect}
   | {kind:'spawn'; start:Point; original:Point};
 
 function containsPoint(rect: Rect, point: Point) {
@@ -352,7 +355,7 @@ function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
   const removal = {
     freestyle:null,
     navigation:draft.goal ? 'The navigation goal will be removed.' : null,
-    tracer:vertices ? `The target trace (${vertices} ${vertices===1 ? 'vertex' : 'vertices'}) will be removed.` : null,
+    tracer:vertices || draft.goal ? 'The target trace and its end box will be removed.' : null,
     survival:hotspots ? `${hotspots} ${hotspots===1 ? 'hotspot' : 'hotspots'} will be removed.` : null,
   }[mode];
   useEffect(()=>{ref.current?.showModal()},[]);
@@ -376,6 +379,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   stored:StoredRoom;colors:Colors;onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
 }){const[draft,setDraft]=useState(()=>cloneRoom(stored.definition)),[sel,setSel]=useState<string|null>(null),[mode,setMode]=useState<'visual'|'json'>('visual'),[json,setJson]=useState(roomJSON(stored.definition)),[error,setError]=useState(''),drag=useRef<EditorDrag|null>(null);const change=(f:(r:RoomDefinition)=>void)=>setDraft(prev=>{const next=cloneRoom(prev);f(next);return next});const selected=draft.obstacles.find(o=>o.id===sel);const setNum=(scope:'arena'|'spawn'|'goal'|'obstacle',key:string,n:number)=>change(r=>{const obj:any=scope==='obstacle'?r.obstacles.find(o=>o.id===sel):(r as any)[scope];if(obj)obj[key]=n});const tools = useModeTools(draft,change,mode==='visual');
   const gameMode = modeFor(draft);
+  const goal = roomGoal(draft);
   const [copiedItem,setCopiedItem] = useState<MapClipboardItem|null>(null);
   const [componentMenu,setComponentMenu] = useState<ComponentMenu|null>(null);
   const componentMenuRef = useRef<HTMLDivElement>(null);
@@ -509,9 +513,17 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     }
 
     const edge = selected && wallHandleAt(selected, point, worldPerPixel);
+    const goalEdge = goal && wallHandleAt(goal,point,worldPerPixel);
     if (kind === 'down') {
       tools.selectHotspot('');
       const start = point;
+      if (goal && (goalEdge || containsPoint(goal,point))) {
+        drag.current = goalEdge
+          ? {kind:'goal-edge',edge:goalEdge,start,original:goal}
+          : {kind:'goal-move',start,original:goal};
+        setSel(null);
+        return goalEdge ? wallResizeCursor(goalEdge) : 'move';
+      }
       if (edge && selected) {
         drag.current = {kind:'wall-edge', edge, start, original:{...selected}};
         return wallResizeCursor(edge);
@@ -523,12 +535,6 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
         drag.current = {kind:corner ? 'wall-corner' : 'wall-move', start, original:{...wall}};
         return corner ? 'nwse-resize' : 'move';
       }
-      if (gameMode === 'navigation' && draft.goal && containsPoint(draft.goal, point)) {
-        const corner = nearBottomRight(draft.goal, point, worldPerPixel);
-        drag.current = {kind:corner ? 'goal-resize' : 'goal-move', start, original:{...draft.goal}};
-        setSel(null);
-        return corner ? 'nwse-resize' : 'move';
-      }
       setSel(null);
       if (gameMode !== 'tracer' && Math.hypot(point.x - draft.spawn.x, point.y - draft.spawn.y) < 12 * worldPerPixel) {
         drag.current = {kind:'spawn', start, original:{...draft.spawn}};
@@ -538,7 +544,10 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     }
 
     const active = drag.current;
-    if (!active) return edge ? wallResizeCursor(edge) : undefined;
+    if (!active) {
+      const resizeEdge = goalEdge || edge;
+      return resizeEdge ? wallResizeCursor(resizeEdge) : undefined;
+    }
     const {start, original} = active;
     const delta = {x: point.x - start.x, y: point.y - start.y};
     change(room => {
@@ -561,16 +570,14 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
           }
           break;
         }
+        case 'goal-edge':
+          room.goal = resizeWallEdge(active.original,active.edge,delta,room.arena);
+          break;
         case 'goal-move':
-        case 'goal-resize':
-          if (!room.goal) break;
-          if (active.kind === 'goal-move') {
-            room.goal.x = active.original.x + delta.x;
-            room.goal.y = active.original.y + delta.y;
-          } else {
-            room.goal.width = Math.max(.1, active.original.width + delta.x);
-            room.goal.height = Math.max(.1, active.original.height + delta.y);
-          }
+          room.goal = {...active.original,
+            x:Math.max(0,Math.min(room.arena.width-active.original.width,original.x+delta.x)),
+            y:Math.max(0,Math.min(room.arena.height-active.original.height,original.y+delta.y)),
+          };
           break;
         case 'spawn':
           room.spawn.x = original.x + delta.x;
@@ -578,8 +585,8 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
           break;
       }
     });
-    if (active.kind === 'wall-edge') return wallResizeCursor(active.edge);
-    return active.kind === 'wall-corner' || active.kind === 'goal-resize' ? 'nwse-resize' : 'move';
+    if (active.kind === 'wall-edge' || active.kind === 'goal-edge') return wallResizeCursor(active.edge);
+    return active.kind === 'wall-corner' ? 'nwse-resize' : 'move';
   };
   const save = () => {
     if (unappliedJSON) {
@@ -631,12 +638,14 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
                 change(room=>{room.countdown=countdown});
               }}/>
           </label>
-          {stored.local.personalBests && !sameCourse(stored.definition,draft) &&
+          {stored.local.personalBest && !sameCourse(stored.definition,draft) &&
             <p className="note">Saving this course change resets its personal bests.</p>}
           <label>Gamemode<select value={gameMode} onChange={e=>{
             const selectedMode = e.currentTarget.value as GameMode;
             if (selectedMode !== gameMode) setPendingMode({mode:selectedMode});
           }}>{gameModes.map(value=><option key={value} value={value}>{gameModeNames[value]}</option>)}</select></label>
+          <h3>Player settings</h3>
+          <PlayerSettingsFields value={draft} onChange={settings=>change(room=>{Object.assign(room,settings)})}/>
           <p className="note">Map positions and dimensions use world units.</p>
           {tools.controls}
           {gameMode==='tracer' && button('Play to Create Trace',()=>{
@@ -650,12 +659,13 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
           {gameMode==='tracer' && <p className="note">Recording starts here. When playing a finished trace, you start at its first vertex.</p>}
             <div className="field-grid">{(['x','y'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={draft.spawn[k]} onChange={e=>setNum('spawn',k,Number(e.target.value))}/></label>)}</div>
             <label>Direction<select value={draft.spawn.direction} onChange={e=>change(r=>{r.spawn.direction=e.target.value as Direction})}>{directions.map(d=><option key={d}>{d}</option>)}</select></label>
-          {gameMode==='navigation' && <>
-            <h3>Goal</h3>
-            {draft.goal ? <>
-              <RectFields value={draft.goal} onChange={(k,n)=>setNum('goal',k,n)}/>
-              {button('Remove goal',()=>change(r=>{r.goal=null}))}
-            </> : button('Add goal',()=>change(r=>{
+          {(gameMode==='navigation' || gameMode==='tracer') && <>
+            <h3>{gameMode==='tracer' ? 'End box' : 'Goal'}</h3>
+            {goal ? <>
+              <RectFields value={goal} onChange={(k,n)=>change(r=>{r.goal={...goal,[k]:n}})}/>
+              {gameMode==='navigation' && button('Remove goal',()=>change(r=>{r.goal=null}))}
+              {gameMode==='tracer' && draft.goal && button('Follow trace end',()=>change(r=>{r.goal=null}))}
+            </> : gameMode==='navigation' && button('Add goal',()=>change(r=>{
               r.goal={x:r.arena.width*.8,y:r.arena.height*.4,width:r.arena.width*.08,height:r.arena.height*.2};
             }))}
           </>}
@@ -695,7 +705,6 @@ function Diagnostics({run,metrics,open,onClose}:{
   const surfaceBoost = !run.result && run.time > 0 && run.activeBoost !== null;
   const foodBoost = !run.result && run.bodyState.foodBoostActive;
   const boost = surfaceBoost ? (foodBoost ? 'Surface + food combo' : 'Surface') : foodBoost ? 'Food combo' : 'Off';
-  const profileName = physicsProfileNames[run.config.physicsProfile ?? calibratedProfileId];
   const delays = metrics.turnDelaysMs;
   const count = delays.length;
   const formatDelay = (delay?:number) => delay === undefined ? '—' : `${delay.toFixed(1)} ms`;
@@ -706,7 +715,6 @@ function Diagnostics({run,metrics,open,onClose}:{
       {button('Close',onClose,'','I')}
     </div>
     <dl>
-      <dt>Physics profile</dt><dd>{profileName}</dd>
       <dt>Speed</dt><dd>{run.speed.toFixed(2)} world units/s</dd>
       {run.rubbing && <>
         <dt>Rubbing charge</dt><dd>{run.rubbing.charge.toFixed(3)}</dd>
@@ -726,19 +734,20 @@ function Diagnostics({run,metrics,open,onClose}:{
 
 type TraceRecordingSession = {run:SimulationState; apply:(points:Point[])=>void};
 
-function personalBestSummary(map:StoredRoom, physics = map.local.config.physicsProfile ?? calibratedProfileId) {
-  const best = map.local.personalBests?.[physics];
-  const profile = physicsProfileNames[physics];
+function personalBestSummary(map:StoredRoom) {
+  const best = map.local.personalBest;
   switch (modeFor(map.definition)) {
-    case 'survival': return {label:'Best time',profile,value:best?.mode==='survival' ? `${best.seconds.toFixed(2)} s` : '—'};
-    case 'tracer': return {label:'Best accuracy',profile,value:best?.mode==='tracer' ? `${best.accuracy.toFixed(1)}%` : '—'};
-    case 'navigation': return {label:'Verification',profile,value:best?.mode==='navigation' ? 'Verified' : 'Not verified'};
+    case 'survival': return {label:'Best time',value:best?.mode==='survival' ? `${best.seconds.toFixed(2)} s` : '—'};
+    case 'tracer': return {label:'Best accuracy',value:best?.mode==='tracer' ? `${best.accuracy.toFixed(1)}%` : '—'};
+    case 'navigation': return {label:'Verification',value:best?.mode==='navigation' ? 'Verified' : 'Not verified'};
     case 'freestyle': return null;
   }
 }
 
-function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'settings'|'import'|'appearance'|'json'|'delete'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[colors,setColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
+function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
+const mapColors = chosen?.local.colors;
+const colors = useMemo(()=>({...legacyColors,...mapColors}),[legacyColors,mapColors]);
 const chosenBest = chosen && personalBestSummary(chosen);
 const arenaDimensions = chosen && formatArenaDimensions(chosen.definition.arena);
 const run = recording?.run ?? gameRun;
@@ -752,13 +761,12 @@ const resetRunClock = (next:SimulationState) => {
   setCountdownRemaining(Math.ceil(countdown));
   setTime(0);
   frameDiagnostics.current = {fps:null,turnDelaysMs:[]};
-  setDiagnosticsOpen(false);
   setMessage('');
 };
 const start = (map:StoredRoom|null = chosen) => {
   if (!map) return;
   try {
-    const next = createRun(map.definition,map.local.config);
+    const next = createRun(map.definition);
     setSelectedId(map.id);
     resetRunClock(next);
     setRun(next);
@@ -770,7 +778,7 @@ const start = (map:StoredRoom|null = chosen) => {
 const startRecording:StartTraceRecording = (draft,apply) => {
   if (!chosen) return;
   try {
-    const next = createTraceRecording(draft,chosen.local.config);
+    const next = createTraceRecording(draft);
     resetRunClock(next);
     setRecording({run:next,apply});
   } catch (error) {
@@ -779,7 +787,6 @@ const startRecording:StartTraceRecording = (draft,apply) => {
 };
 const closeRecording = () => {
   setRecording(null);
-  setDiagnosticsOpen(false);
 };
 const recordingPoints = recording?.run.recordedPath ?? [];
 const canConfirmTrace = recording?.run.result?.kind === 'completed' &&
@@ -802,14 +809,11 @@ const finish = (s:SimulationState) => {
     return;
   }
   if (!chosen || !s.result || !sameCourse(chosen.definition,s.room)) return;
-  const physics = s.config.physicsProfile ?? calibratedProfileId;
-  const previousBest = chosen.local.personalBests?.[physics];
+  const previousBest = chosen.local.personalBest;
   const personalBest = bestAfterRun(previousBest,s);
   if (s.result.kind!=='death' && personalBest===previousBest) return;
   const lastDeath = s.result.kind==='death' ? {...s.result.position} : chosen.local.lastDeath;
-  const personalBests = personalBest && personalBest!==previousBest
-    ? {...chosen.local.personalBests,[physics]:personalBest} : chosen.local.personalBests;
-  update({...chosen,local:{...chosen.local,lastDeath,personalBests}});
+  update({...chosen,local:{...chosen.local,lastDeath,personalBest}});
 };
 const finishRecording = (timestamp = performance.now()) => {
   const elapsed = timestamp/1000-baseTimeRef.current;
@@ -825,6 +829,7 @@ useEffect(() => {
   const startedAt = baseTimeRef.current;
   let remaining = Math.ceil(run.room.countdown ?? 0);
   let lastUi = performance.now();
+  let lastAccuracy = run.trace && liveTraceAccuracy(run.trace)?.toFixed(1);
   let fpsStart: number | null = null;
   let frameCount = 0;
   let sampledTurnAt = run.lastTurnAt;
@@ -884,9 +889,13 @@ useEffect(() => {
       finish(run);
       return;
     }
-    if (!document.hidden && now - lastUi >= 100) {
-      setTime(run.time);
-      lastUi = now;
+    if (!document.hidden) {
+      const accuracy = run.trace && liveTraceAccuracy(run.trace)?.toFixed(1);
+      if (accuracy !== lastAccuracy || now - lastUi >= 100) {
+        setTime(run.time);
+        lastAccuracy = accuracy;
+        lastUi = now;
+      }
     }
     scheduleTick();
   };
@@ -926,7 +935,7 @@ useEffect(()=>{
       if (!e.repeat) finishRecording(e.timeStamp);
       return;
     }
-    if (e.code==='KeyT' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (e.code==='KeyX' && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       if (!e.repeat) setDisplayMode(nextDisplayMode);
       return;
@@ -956,7 +965,7 @@ useEffect(()=>{
         break;
       case 'KeyE': e.preventDefault(); openEditor(); break;
       case 'KeyM': e.preventDefault(); setScreen('home'); break;
-      case 'KeyP': e.preventDefault(); setModal('settings'); break;
+      case 'KeyP': e.preventDefault(); openPlayerSettings(); break;
       case 'KeyR': e.preventDefault(); resetRunViewRef.current?.(); break;
     }
   };
@@ -964,13 +973,20 @@ useEffect(()=>{
   return ()=>window.removeEventListener('keydown',key);
 },[playing,modal,run,recording,chosen]);
 const importRoom=(text:string)=>{try{const r=makeStored(validateRoom(JSON.parse(text))),next=[...rooms,r];if(save(next)){setSelectedId(r.id);setModal(null);setImportText('');setMessage('Map imported')}}catch(e){setMessage((e as Error).message)}};const actionMap = rooms.find(map=>map.id===actionMapId);
-const openMapDialog = (map:StoredRoom, kind:'json'|'delete') => {
+const openMapDialog = (map:StoredRoom, kind:'json'|'delete'|'settings') => {
   setActionMapId(map.id);
   setModal(kind);
+};
+const openPlayerSettings = (map:StoredRoom|null = chosen) => {
+  if (map) openMapDialog(map,'settings');
 };
 const closeMapDialog = () => {
   setActionMapId(null);
   setModal(null);
+};
+const saveDefinition = (map:StoredRoom, definition:RoomDefinition) => {
+  const personalBest = sameCourse(map.definition,definition) ? map.local.personalBest : undefined;
+  return update({...map,definition,local:{...map.local,personalBest}});
 };
 const deleteMap = (map:StoredRoom) => {
   const next = rooms.filter(item=>item.id!==map.id);
@@ -1009,7 +1025,7 @@ return <>
                 <span className="map-name">{map.definition.name}</span>
                 <span className="map-mode">{gameModeNames[modeFor(map.definition)]}</span>
               </span>
-              {best && <span className="map-record">{best.label!=='Verification' && <>{best.label} </>}<strong>{best.value}</strong><span className="map-record-profile">{best.profile}</span></span>}
+              {best && <span className="map-record">{best.label!=='Verification' && <>{best.label} </>}<strong>{best.value}</strong></span>}
             </button>
             <button type="button" className="map-star" aria-label={`Star ${map.definition.name}`}
               aria-pressed={map.local.starred === true} title={map.local.starred ? 'Unstar map' : 'Star map'}
@@ -1021,16 +1037,14 @@ return <>
             <div className="actions compact map-actions" role="group" aria-label={`Actions for ${map.definition.name}`}>
               {button('Play',()=>start(map),'primary')}
               {button('Edit',()=>openEditor(map))}
+              {button('Player settings',()=>openPlayerSettings(map))}
               {button('JSON',()=>openMapDialog(map,'json'))}
-              {button('Colors',()=>setModal('appearance'))}
+              {button('Colors',()=>{setSelectedId(map.id);setModal('appearance')})}
               {button('Delete',()=>openMapDialog(map,'delete'),'quiet')}
             </div>
           </li>;
         })}
       </ul>
-      <footer className="library-footer">
-        <button type="button" className="side-brackets" disabled={!chosen} onClick={()=>setModal('settings')}>Player settings</button>
-      </footer>
     </aside>
     <main className="home-main">
       {chosen ? <>
@@ -1041,7 +1055,8 @@ return <>
             {arenaDimensions && <div><dt>Arena size</dt>
               <dd>{arenaDimensions} world units</dd>
             </div>}
-            <div><dt>Physics</dt><dd>{physicsProfileNames[chosen.local.config.physicsProfile ?? calibratedProfileId]}</dd></div>
+            <div><dt>Starting score</dt><dd>{(chosen.definition.startingScore ?? 0).toLocaleString()} pts</dd></div>
+            <div><dt>Additional latency</dt><dd>{(chosen.definition.latencyMs ?? 0).toLocaleString()} ms</dd></div>
             {chosenBest && <div><dt>{chosenBest.label}</dt><dd>{chosenBest.value==='—' ? 'No runs yet' : chosenBest.value}</dd></div>}
           </dl>
         </header>
@@ -1054,11 +1069,17 @@ return <>
   {actionMap && (modal==='json' || modal==='delete') &&
     <MapDialog key={`${modal}:${actionMap.id}`} map={actionMap} kind={modal}
       onClose={closeMapDialog} onDelete={()=>deleteMap(actionMap)} onDownload={()=>download(actionMap)}/>}
+  {actionMap && modal==='settings' && <PlayerSettingsDialog key={actionMap.id} map={actionMap}
+    onClose={closeMapDialog} onSave={definition=>{
+      if (saveDefinition(actionMap,definition)) {
+        setSelectedId(actionMap.id);
+        closeMapDialog();
+      }
+    }}/>}
   {screen==='editor' && chosen && <div hidden={recording!==null}>
     <Editor key={chosen.id} stored={chosen} colors={colors} onRecordTrace={startRecording}
       onSave={definition=>{
-        const personalBests = sameCourse(chosen.definition,definition) ? chosen.local.personalBests : undefined;
-        if(update({...chosen,definition,local:{...chosen.local,personalBests}}))setScreen(returnScreen);
+        if(saveDefinition(chosen,definition))setScreen(returnScreen);
       }} onCancel={()=>setScreen(returnScreen)}/>
   </div>}
   {playing && run && <div className="screen game">
@@ -1068,7 +1089,7 @@ return <>
     <aside className={`game-overlay${run.result ? ' game-overlay-expanded' : ''}`} aria-label="Run controls">
       <header className="game-hud">
         <dl className="game-status">
-          <div><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>
+          {run.mode!=='tracer' && <div><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>}
           {!recording && (run.mode==='survival' || run.result) &&
             <div><dt>Time:</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
           {run.trace && <div><dt>Accuracy:</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
@@ -1077,7 +1098,7 @@ return <>
           <span>Starting in</span> <strong>{countdownRemaining}</strong>
         </div>}
         <div className="actions compact">
-          {button(displayModeLabels[nextDisplayMode(displayMode)],()=>setDisplayMode(nextDisplayMode),'','T')}
+          {button(displayModeLabels[nextDisplayMode(displayMode)],()=>setDisplayMode(nextDisplayMode),'','X')}
           <button type="button" aria-keyshortcuts="I" aria-expanded={diagnosticsOpen} aria-controls="game-diagnostics"
             onClick={()=>setDiagnosticsOpen(open=>!open)}>Diagnostics <em>(I)</em></button>
           {run.result && button('Colors',()=>setModal('appearance'),'','C')}
@@ -1090,7 +1111,7 @@ return <>
         </div>
       </header>
       {recording && run.result && <section className="outcome">
-        <h2>{canConfirmTrace ? 'Use this trace?' : 'Recording stopped'}</h2>
+        {canConfirmTrace && <h2>Use this trace?</h2>}
         <p>{canConfirmTrace ? 'Confirm replaces the target trace in your draft.'
           : run.result.kind==='death' ? 'Retry and press Space to finish the trace.'
           : recordingPoints.length > maxTraceVertices ? `Use at most ${maxTraceVertices} vertices. Retry with a shorter route.`
@@ -1102,19 +1123,20 @@ return <>
         </div>
       </section>}
       {!recording && run.result && <section className="outcome">
-        {run.result.kind==='completed' && <h2>Completed</h2>}
         {run.trace && <p className="trace-legend">
-          <span><i aria-hidden="true" style={{borderColor:traceReviewColors.target,borderTopStyle:'dashed'}}/>Target path</span>
-          <span><i aria-hidden="true" style={{borderColor:traceReviewColors.traveled}}/>Your path</span>
+          <span><i aria-hidden="true" style={{borderColor:colors.targetPath,borderTopStyle:'dashed'}}/>Target path</span>
+          <span><i aria-hidden="true" style={{borderColor:colors.traveledPath}}/>Your path</span>
         </p>}
         <div className="actions compact">
           {button('Respawn',()=>start(),'primary','Enter')}
           {button('Reset view',()=>resetRunViewRef.current?.(),'','R')}
           {button('Edit map',()=>openEditor(),'','E')}
-          {button('Player settings',()=>setModal('settings'),'','P')}
+          {button('Player settings',()=>openPlayerSettings(),'','P')}
         </div>
       </section>}
-      <Diagnostics run={run} metrics={frameDiagnostics.current} open={diagnosticsOpen}
-        onClose={()=>setDiagnosticsOpen(false)}/>
     </aside>
-  </div>}{message&&<div className="toast" role="status">{message}{button('×',()=>setMessage(''))}</div>}{modal==='settings'&&chosen&&<Settings config={chosen.local.config} onClose={()=>setModal(null)} onSave={c=>{if(update({...chosen,local:{...chosen.local,config:c}}))setModal(null)}}/>}{modal==='appearance'&&<Appearance colors={colors} onChange={next=>{setColors(next);saveColors(next)}} onClose={()=>setModal(null)}/>}{modal==='import'&&<div className="shade"><div className="modal" role="dialog" aria-modal="true" aria-label="Import map"><h2>Import map</h2><label>Upload a .json file<input type="file" accept=".json,application/json" onChange={async e=>{const f=e.target.files?.[0];if(f)importRoom(await f.text())}}/></label><label>Or paste map JSON<textarea value={importText} onChange={e=>setImportText(e.target.value)}/></label><div className="actions">{button('Cancel',()=>setModal(null))}{button('Import pasted JSON',()=>importRoom(importText),'primary')}</div></div></div>}</>};createRoot(document.getElementById('root')!).render(<App/>);
+    <Diagnostics run={run} metrics={frameDiagnostics.current} open={diagnosticsOpen}
+      onClose={()=>setDiagnosticsOpen(false)}/>
+  </div>}{message&&<div className="toast" role="status">{message}{button('×',()=>setMessage(''))}</div>}{modal==='appearance'&&chosen&&<Appearance room={(screen==='game' && !recording ? run?.room : null) ?? chosen.definition}
+  colors={colors} onChange={next=>update({...chosen,local:{...chosen.local,colors:{...mapColors,...next}}})}
+  onClose={()=>setModal(null)}/>}{modal==='import'&&<div className="shade"><div className="modal" role="dialog" aria-modal="true" aria-label="Import map"><h2>Import map</h2><label>Upload a .json file<input type="file" accept=".json,application/json" onChange={async e=>{const f=e.target.files?.[0];if(f)importRoom(await f.text())}}/></label><label>Or paste map JSON<textarea value={importText} onChange={e=>setImportText(e.target.value)}/></label><div className="actions">{button('Cancel',()=>setModal(null))}{button('Import pasted JSON',()=>importRoom(importText),'primary')}</div></div></div>}</>};createRoot(document.getElementById('root')!).render(<App/>);

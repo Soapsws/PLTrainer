@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultConfig, modeFor, newRoom, roomJSON, validateRoom, type Hotspot } from '../domain/model.ts';
+import { modeFor, newRoom, roomJSON, validateRoom, type Hotspot } from '../domain/model.ts';
 import { moveTraceCorner, snapTracePoint } from '../editor/trace-path.ts';
-import { dalraeProfile } from '../physics/dalrae-profile.ts';
+import { calibratedProfile } from '../physics/calibrated-profile.ts';
 import { advanceTo, endTraceRecording, queueDirection } from './engine.ts';
 import { createRunWithoutJitter as createRun, createTraceRecordingWithoutJitter as createTraceRecording } from './run-test-fixtures.ts';
-import { hotspotPhase, liveTraceAccuracy, sampleTrace, traceAccuracy } from './modes.ts';
+import { hotspotPhase } from './modes.ts';
+import { liveTraceAccuracy, sampleTrace, traceAccuracy } from './trace-scoring.ts';
 
 function openRoom() {
   return {...newRoom(), obstacles:[], spawn:{x:5,y:10,direction:'right' as const}};
@@ -17,11 +18,11 @@ test('new maps are Freestyle and old goal maps stay Navigation', () => {
   assert.equal(modeFor(map),'freestyle');
   const oldMap = validateRoom({...map,goal});
   assert.equal(modeFor(oldMap),'navigation');
-  const navigation = createRun(oldMap,defaultConfig);
+  const navigation = createRun(oldMap);
   advanceTo(navigation,2);
   assert.equal(navigation.result?.kind,'completed');
 
-  const freestyle = createRun(validateRoom({...map,goal,mode:'freestyle'}),defaultConfig);
+  const freestyle = createRun(validateRoom({...map,goal,mode:'freestyle'}));
   advanceTo(freestyle,2);
   assert.equal(freestyle.result,null);
 });
@@ -31,8 +32,8 @@ test('Tracer matches the same ordered route at different speeds and penalizes an
   assert.deepEqual(validateRoom(JSON.parse(roomJSON(map))),map);
   assert.deepEqual(map.spawn,openRoom().spawn);
   for (const speed of [1.5,3]) {
-    const profile = {...dalraeProfile, food:undefined, movement:{...dalraeProfile.movement,baseSpeed:speed}};
-    const exact = createRun(map,defaultConfig,profile);
+    const profile = {...calibratedProfile, food:undefined, rubbing:undefined, movement:{...calibratedProfile.movement,baseSpeed:speed}};
+    const exact = createRun(map,profile);
     assert.deepEqual(exact.head,{x:8,y:8});
     assert.deepEqual(exact.room.spawn,map.spawn);
     queueDirection(exact,'down',3/speed);
@@ -44,22 +45,61 @@ test('Tracer matches the same ordered route at different speeds and penalizes an
     assert.deepEqual(exact.trace!.traveledPath.at(-1),exact.result?.position);
   }
 
-  const early = createRun(map,defaultConfig);
+  const early = createRun(map);
   queueDirection(early,'down',1.8);
   advanceTo(early,8);
   assert.equal(early.result?.kind,'completed');
-  assert.ok(traceAccuracy(early.trace!)<90);
+  assert.ok(traceAccuracy(early.trace!)<98);
+});
+
+test('Tracer grades a shorter route on the final straight before it reaches the endpoint',()=>{
+  const map = validateRoom({...openRoom(),mode:'tracer',trace:[
+    {x:8,y:8},{x:12,y:8},{x:12,y:10},{x:11.8,y:10},{x:11.8,y:12},{x:12,y:12},{x:12,y:18},
+  ]});
+  const run = createRun(map);
+  const speed = run.speed;
+  queueDirection(run,'down',4/speed);
+  advanceTo(run,13.99/speed);
+  assert.equal(Boolean(run.result),false);
+  const live = liveTraceAccuracy(run.trace!)!;
+  assert.ok(live<99, 'the omitted bend should already count against the live score');
+  advanceTo(run,15/speed);
+  assert.equal(run.result?.kind,'completed');
+  assert.ok(run.distanceTravelled<(run.trace!.target.length * run.trace!.spacing));
+  assert.equal(traceAccuracy(run.trace!),live,'entering the goal should preserve accuracy');
+});
+
+test('Tracer does not charge for aligned final travel after a longer approach',()=>{
+  const map = validateRoom({...openRoom(),mode:'tracer',trace:[
+    {x:8,y:8},{x:12,y:8},{x:12,y:12},{x:10,y:12},{x:10,y:22},
+  ]});
+  for (const overshoot of [.08,.27,.4]) {
+    const run = createRun(map);
+    const trace = run.trace!;
+    const speed = run.speed;
+    queueDirection(run,'down',(4+overshoot)/speed);
+    queueDirection(run,'left',(8+overshoot)/speed);
+    queueDirection(run,'down',(10+2*overshoot)/speed);
+
+    advanceTo(run,((trace.target.length * trace.spacing)+2*overshoot)/speed-.1);
+    const beforeGoal = liveTraceAccuracy(trace)!;
+    advanceTo(run,23/speed);
+    assert.equal(run.result?.kind,'completed');
+    assert.ok(run.distanceTravelled>(trace.target.length * trace.spacing));
+    assert.ok(Math.abs(traceAccuracy(trace)-beforeGoal)<.2);
+    assert.ok(traceAccuracy(trace)<100,'the earlier turn error still lowers accuracy');
+  }
 });
 
 test('Tracer live accuracy grades covered samples while final accuracy includes the full target',()=>{
   const map = validateRoom({...openRoom(),mode:'tracer',trace:[{x:8,y:8},{x:16,y:8}]});
-  const run = createRun(map,defaultConfig);
+  const run = createRun(map);
   const trace = run.trace!;
   assert.equal(liveTraceAccuracy(trace),null);
 
   advanceTo(run,1);
   assert.equal(liveTraceAccuracy(trace)?.toFixed(1),'100.0');
-  assert.ok(traceAccuracy(trace)<25);
+  assert.ok(traceAccuracy(trace)<32);
 
   queueDirection(run,'down',1.2);
   advanceTo(run,2.2);
@@ -70,14 +110,14 @@ test('Tracer live accuracy grades covered samples while final accuracy includes 
 test('Tracer difficulty changes the full-credit band for parallel lines and shares the one-unit cutoff',()=>{
   const map = {...openRoom(),mode:'tracer' as const,trace:[{x:8,y:8},{x:16,y:8}]};
   const score = (offset:number, difficulty?:'easy'|'medium'|'hard'|'pro') => {
-    const trace = createRun({...map,traceDifficulty:difficulty},defaultConfig).trace!;
+    const trace = createRun({...map,traceDifficulty:difficulty}).trace!;
     sampleTrace(trace,{x:8,y:8+offset},{x:12,y:8+offset},0,4);
     return {live:liveTraceAccuracy(trace)!,final:traceAccuracy(trace)};
   };
-  assert.deepEqual(score(.10),{live:100,final:50});
+  assert.deepEqual(score(.10),{live:100,final:200/3});
   assert.deepEqual(score(.25),score(.25,'medium'));
   assert.equal(score(.25).live.toFixed(2),'97.22');
-  assert.equal(score(.25).final.toFixed(2),'48.61');
+  assert.equal(score(.25).final.toFixed(2),'64.81');
 
   const difficulties = ['easy','medium','hard','pro'] as const;
   const [easy,medium,hard,pro] = difficulties.map(difficulty=>score(.20,difficulty).live);
@@ -90,20 +130,19 @@ test('Tracer grades the first pass against its own leg beside a later parallel l
   const map = validateRoom({...openRoom(),mode:'tracer',trace:[
     {x:8,y:8},{x:14,y:8},{x:14,y:10},{x:9,y:10},{x:9,y:8.4},{x:13,y:8.4},
   ]});
-  const trace = createRun(map,defaultConfig).trace!;
+  const trace = createRun(map).trace!;
   sampleTrace(trace,{x:8,y:8.25},{x:14,y:8.25},0,6);
-  assert.equal(trace.segment,0);
   assert.equal(liveTraceAccuracy(trace)?.toFixed(2),'97.22');
-  assert.ok(traceAccuracy(trace)<33);
+  assert.ok(traceAccuracy(trace)<50);
 });
 
 test('Tracer scores multiple vertices crossed in one step the same as split steps',()=>{
   const map = validateRoom({...openRoom(),mode:'tracer',trace:[{x:8,y:8},{x:9,y:8},{x:10,y:8},{x:12,y:8}]});
-  const combined = createRun(map,defaultConfig).trace!;
-  const split = createRun(map,defaultConfig).trace!;
+  const combined = createRun(map).trace!;
+  const split = createRun(map).trace!;
   sampleTrace(combined,{x:8,y:8.5},{x:12,y:8.5},0,4);
   for (let x=8;x<12;x+=.25) sampleTrace(split,{x,y:8.5},{x:x+.25,y:8.5},x-8,.25);
-  assert.equal(combined.samplesTaken,combined.sampleCount);
+  assert.equal(combined.samplesTaken,combined.target.length);
   assert.ok(Math.abs(traceAccuracy(combined)-traceAccuracy(split))<1e-10);
 });
 
@@ -112,7 +151,7 @@ test('Tracer retains the full route through a collision after the tail has passe
     ...openRoom(), mode:'tracer', trace:[{x:8,y:8},{x:21,y:8}],
     obstacles:[{id:'wall',x:14,y:10,width:1,height:2,boostable:false}],
   });
-  const run = createRun(map,defaultConfig);
+  const run = createRun(map);
   queueDirection(run,'down',2);
   queueDirection(run,'right',4);
   advanceTo(run,7);
@@ -126,26 +165,56 @@ test('Tracer retains the full route through a collision after the tail has passe
 
 test('Tracer continues past the target length and finishes on swept entry into the goal box',()=>{
   const map = validateRoom({...openRoom(),mode:'tracer',trace:[{x:8,y:8},{x:12,y:8}]});
-  const run = createRun(map,defaultConfig);
+  const run = createRun(map);
   const speed = run.speed;
   queueDirection(run,'down',2/speed);
   queueDirection(run,'right',5/speed);
   queueDirection(run,'up',8/speed);
   advanceTo(run,4);
-  assert.ok(run.distanceTravelled > run.trace!.length);
+  assert.ok(run.distanceTravelled > (run.trace!.target.length * run.trace!.spacing));
   assert.equal(Boolean(run.result),false);
-  const accuracyAfterTargetLength = liveTraceAccuracy(run.trace!);
   advanceTo(run,8);
   assert.equal(run.result?.kind,'completed');
   assert.ok(Math.abs(run.result!.position.x-13)<1e-8);
   assert.ok(Math.abs(run.result!.position.y-8.8)<1e-8);
-  assert.equal(liveTraceAccuracy(run.trace!),accuracyAfterTargetLength);
-  assert.ok(traceAccuracy(run.trace!)<liveTraceAccuracy(run.trace!)!);
+  assert.ok(traceAccuracy(run.trace!)<40);
+});
+
+test('Tracer recovers after a mid-course detour without crediting it',()=>{
+  const room = {...openRoom(),mode:'tracer' as const,trace:[{x:8,y:8},{x:20,y:8}]};
+  const trace = createRun(room).trace!;
+  const detour = [{x:8,y:8},{x:10,y:8},{x:10,y:12},{x:11,y:12},{x:11,y:8}];
+  let distance = 0;
+  for (let index=1; index<detour.length; index++) {
+    const from = detour[index-1], to = detour[index];
+    const moved = Math.hypot(to.x-from.x,to.y-from.y);
+    sampleTrace(trace,from,to,distance,moved);
+    distance += moved;
+  }
+  const atRejoin = liveTraceAccuracy(trace)!;
+  sampleTrace(trace,{x:11,y:8},{x:14,y:8},distance,3);
+  const afterThreeUnits = liveTraceAccuracy(trace)!;
+  sampleTrace(trace,{x:14,y:8},{x:20,y:8},distance+3,6);
+  assert.ok(afterThreeUnits>atRejoin);
+  assert.ok(liveTraceAccuracy(trace)!>afterThreeUnits);
+  assert.ok(traceAccuracy(trace)>68 && traceAccuracy(trace)<76);
+});
+
+test('Tracer finishes on the custom end box and charges the skipped target tail',()=>{
+  const goal = {x:10.9,y:10,width:.2,height:1};
+  const map = validateRoom({...openRoom(),mode:'tracer',goal,trace:[{x:8,y:8},{x:16,y:8}]});
+  assert.deepEqual(validateRoom(JSON.parse(roomJSON(map))).goal,goal);
+  const run = createRun(map);
+  queueDirection(run,'down',3/run.speed);
+  advanceTo(run,10);
+  assert.equal(run.result?.kind,'completed');
+  assert.ok(Math.abs(run.head.y-goal.y)<1e-8);
+  assert.ok(traceAccuracy(run.trace!)<55);
 });
 
 test('trace recording uses the shared spawn and stores executed corners after the tail passes them',()=>{
   const draft = validateRoom({...openRoom(),mode:'tracer',trace:[{x:7,y:10},{x:8,y:10}]});
-  const run = createTraceRecording(draft,defaultConfig);
+  const run = createTraceRecording(draft);
   queueDirection(run,'down',2);
   queueDirection(run,'right',4);
   advanceTo(run,6);
@@ -158,7 +227,7 @@ test('trace recording uses the shared spawn and stores executed corners after th
   assert.ok(run.body.every(point=>point.x>8));
   assert.deepEqual(draft.trace,[{x:7,y:10},{x:8,y:10}]);
   const replay = validateRoom({...draft,trace:run.recordedPath});
-  const attempt = createRun(replay,defaultConfig);
+  const attempt = createRun(replay);
   queueDirection(attempt,'down',2);
   queueDirection(attempt,'right',4);
   advanceTo(attempt,8);
@@ -168,13 +237,13 @@ test('trace recording uses the shared spawn and stores executed corners after th
 
 test('a recording that hits a wall stays ended and retry starts with a clean path',()=>{
   const draft = {...openRoom(),arena:{width:10,height:20}};
-  const run = createTraceRecording(draft,defaultConfig);
+  const run = createTraceRecording(draft);
   endTraceRecording(run,8);
   assert.equal(run.result?.kind,'death');
   assert.deepEqual(run.recordedPath,[{x:5,y:10},{x:10,y:10}]);
   endTraceRecording(run,10);
   assert.equal(run.result?.kind,'death');
-  const retry = createTraceRecording(run.room,run.config);
+  const retry = createTraceRecording(run.room);
   assert.deepEqual(retry.recordedPath,[{x:5,y:10}]);
   assert.equal(retry.result,null);
 });
@@ -196,7 +265,7 @@ test('Survival hits at activation if the head is inside the warning bloom', () =
 
   const map = validateRoom({...openRoom(),mode:'survival',hotspots:[spot]});
   assert.deepEqual(validateRoom(JSON.parse(roomJSON(map))),map);
-  const run = createRun(map,defaultConfig);
+  const run = createRun(map);
   advanceTo(run,1.99);
   assert.equal(Boolean(run.result),false);
   advanceTo(run,2);
@@ -207,18 +276,18 @@ test('Survival hits at activation if the head is inside the warning bloom', () =
 test('active hotspots use swept head contact and ignore an overlapping body', () => {
   const spot:Hotspot = {id:'test',x:8,y:10,radius:1,start:0,warning:.1,active:5};
   const map = {...openRoom(),mode:'survival' as const,hotspots:[spot]};
-  const run = createRun(map,defaultConfig);
+  const run = createRun(map);
   advanceTo(run,2);
   assert.equal(run.result?.detail,'hotspot');
   assert.ok(Math.abs(run.result!.position.x-7)<1e-8);
-  const tailOnly = createRun({...map,hotspots:[{...spot,x:4}]},defaultConfig);
+  const tailOnly = createRun({...map,hotspots:[{...spot,x:4}]});
   advanceTo(tailOnly,1);
   assert.equal(tailOnly.result,null);
 });
 
 test('an active square hotspot collides near its corner beyond the old circular edge',()=>{
   const spot:Hotspot = {id:'corner',x:8,y:10.9,radius:1,start:0,warning:.1,active:5};
-  const run = createRun({...openRoom(),mode:'survival',hotspots:[spot]},defaultConfig);
+  const run = createRun({...openRoom(),mode:'survival',hotspots:[spot]});
   advanceTo(run,2);
   assert.equal(run.result?.detail,'hotspot');
   assert.ok(Math.abs(run.result!.position.x-7)<1e-8);

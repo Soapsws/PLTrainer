@@ -61,17 +61,14 @@ were not recalculated as part of the trainer integration.
 The trainer requires parallel movement and a perpendicular projection onto
 the authored segment for calibrated rubbing. This is a provisional policy
 for endpoints and corners. Map borders remain collision-only. Food pickup,
-growth and combo timing still use the reference 100 ms update. In the
-calibrated profile, the reference combo contributes a separate provisional
+growth and combo timing use a 100 ms update. The combo contributes a separate provisional
 food speed on top of the rubbing velocity. Its ceiling does not limit
 rubbing speed; combined behavior is unvalidated. Turning, collision,
 width and camera remain the existing trainer behaviors.
-See [the Dalrae fallback and shared mechanics](REFERENCE_PHYSICS.md).
+See [historical sources for provisional rules](REFERENCE_PHYSICS.md).
 
-Cal v1 owns its provisional food, growth, turn, and camera policies in
-`src/physics/calibrated-profile.ts`. The Dalrae profile is configured
-separately in `src/physics/dalrae-profile.ts`. Both use the same authored
-map units and simulation loop. The arena dots repeat every 0.416 world
+The trainer runs Cal v1 for every map. Its provisional food, growth,
+turn, and camera policies are in `src/physics/calibrated-profile.ts`. The arena dots repeat every 0.416 world
 units, so visual dot counts need conversion before comparing them with
 simulation distances or velocities.
 

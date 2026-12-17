@@ -11,9 +11,10 @@ test('wall paste targets exclude components, including a trace segment and hotsp
 
   const survival = {...room,mode:'survival' as const,hotspots:[{id:'spot',x:10,y:10,radius:2,start:1,warning:2,active:3}]};
   assert.equal(isEmptyPastePoint(survival,{x:11.8,y:11.8},.02),false);
-  const tracer = {...room,mode:'tracer' as const,trace:[{x:5,y:10},{x:10,y:10},{x:10,y:13}]};
+  const tracer = {...room,goal:null,mode:'tracer' as const,trace:[{x:5,y:10},{x:10,y:10},{x:10,y:13}]};
   assert.equal(isEmptyPastePoint(tracer,{x:7,y:10.1},.02),false);
   assert.equal(isEmptyPastePoint(tracer,{x:10,y:13.5},.02),false);
+  assert.equal(isEmptyPastePoint({...tracer,goal:room.goal},{x:33,y:11},.02),false);
 });
 
 test('pasted walls preserve size and boostability, fit at the edge, and leave spawn clear',()=>{

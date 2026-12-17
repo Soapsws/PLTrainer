@@ -1,9 +1,11 @@
-import {cloneRoom, contains, directionBetween, modeFor, traceEndpoint, validateConfig, validateRoom, vector, type GameMode, type Hotspot, type Direction, type Point, type RoomDefinition, type RunConfig} from '../domain/model.ts';
-import {physicsProfileFor, type BoostSource, type Hit, type PhysicsProfile} from '../physics/profile.ts';
+import {cloneRoom, contains, directionBetween, modeFor, roomGoal, validateLatency, validateRoom, validateStartingScore, vector, type GameMode, type Hotspot, type Direction, type Point, type RoomDefinition} from '../domain/model.ts';
+import {calibratedProfile} from '../physics/calibrated-profile.ts';
+import type {BoostSource, Hit, PhysicsProfile} from '../physics/profile.ts';
 import type {RubbingState} from '../physics/calibrated-rubbing.ts';
 import {segmentRectFraction} from '../physics/geometry.ts';
 import {createBodyState, updateFoodTick} from './body-state.ts';
-import { hotspotContact, hotspotPhase, sampleTrace, recordTracePoint, startTrace, type TraceRun } from './modes.ts';
+import { hotspotContact, hotspotPhase } from './modes.ts';
+import { sampleTrace, recordTracePoint, startTrace, type TraceRun } from './trace-scoring.ts';
 export type RunResult = { kind:'death'|'completed'; elapsed:number; position:Point; detail:string };
 export type DirectionEvent = {time:number;arrivalTime:number;direction:Direction;order:number};
 type PredictedTurn = { direction: Direction; distance: number; inputAt: number };
@@ -11,7 +13,7 @@ type SampleTurnJitter = (minimumSeconds:number,maximumSeconds:number)=>number;
 const randomTurnJitter:SampleTurnJitter = (minimum,maximum)=>minimum+(maximum-minimum)*Math.random();
 export type SimulationState = {
   mode:GameMode;trace:TraceRun|null;recordedPath:Point[]|null;hotspots:Hotspot[];
-  room:RoomDefinition;config:RunConfig;profile:PhysicsProfile;head:Point;body:Point[];
+  room:RoomDefinition;profile:PhysicsProfile;head:Point;body:Point[];
   direction:Direction;speed:number;time:number;result:RunResult|null;activeBoost:BoostSource|null;
   pending:DirectionEvent[];order:number;turns:PredictedTurn[];distanceTravelled:number;
   lastTurnAt:number|null;lastTurnInputAt:number|null;lastTurnDistance:number;lastInputAt:number|null;
@@ -48,39 +50,40 @@ function startingBody(room: RoomDefinition, head: Point, direction: Direction, t
   return {length, tail: {x: head.x - heading.x * length, y: head.y - heading.y * length}};
 }
 
-export function createRun(room:RoomDefinition,config:RunConfig,profile:PhysicsProfile=physicsProfileFor(config.physicsProfile),
+export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedProfile,
   sampleJitter:SampleTurnJitter=randomTurnJitter):SimulationState {
-  config=validateConfig(config);
   const snapshot = cloneRoom(room);
+  snapshot.latencyMs = validateLatency(snapshot.latencyMs);
   const mode = modeFor(snapshot);
   let trace:TraceRun|null = null;
   let spawn = snapshot.spawn;
   if (mode === 'tracer') {
     if (!snapshot.trace || snapshot.trace.length<2) throw new Error('Draw a trace before playing.');
-    const endpoint = traceEndpoint(snapshot.trace,snapshot.arena);
+    const endpoint = roomGoal(snapshot);
     if (!endpoint) throw new Error('The trace endpoint must be inside the arena.');
     trace = startTrace(snapshot.trace,endpoint,snapshot.traceDifficulty);
     spawn = {...trace.points[0], direction:directionBetween(trace.points[0],trace.points[1])};
   }
   const hotspots = mode === 'survival' ? snapshot.hotspots ?? [] : [];
-  const targetLength = profile.growth.lengthForScore(config.startingScore);
+  const startingScore = validateStartingScore(snapshot.startingScore);
+  const targetLength = profile.growth.lengthForScore(startingScore);
   const head = copy(spawn);
   const {length, tail} = startingBody(snapshot, head, spawn.direction, targetLength,profile.growth);
   const s:SimulationState={
-    mode,trace,recordedPath:null,hotspots,room:snapshot,config:{...config},profile,head,body:[copy(head),tail],direction:spawn.direction,
+    mode,trace,recordedPath:null,hotspots,room:snapshot,profile,head,body:[copy(head),tail],direction:spawn.direction,
     speed:profile.movement.baseSpeed,time:0,result:null,activeBoost:null,pending:[],order:0,turns:[],
     distanceTravelled:0,lastTurnAt:null,lastTurnInputAt:null,lastTurnDistance:0,lastInputAt:null,
     sampleTurnJitter:sampleJitter,
-    bodyState:createBodyState(config.startingScore,targetLength,length,snapshot.food),nextFoodTick:profile.food?.intervalSeconds??Infinity,
+    bodyState:createBodyState(startingScore,targetLength,length,snapshot.food),nextFoodTick:profile.food?.intervalSeconds??Infinity,
     rubbing:profile.rubbing ? {charge:0,speed:profile.movement.baseSpeed,targetSpeed:profile.movement.baseSpeed} : null,
     nextRubbingTick:profile.rubbing?.intervalSeconds??Infinity,
   };
   s.activeBoost=findBoostSurface(s);
   return s;
 }
-export function createTraceRecording(draft:RoomDefinition,config:RunConfig,sampleJitter?:SampleTurnJitter):SimulationState {
+export function createTraceRecording(draft:RoomDefinition,sampleJitter?:SampleTurnJitter):SimulationState {
   const room = validateRoom({...draft,mode:'freestyle'});
-  const run = createRun(room,config,undefined,sampleJitter);
+  const run = createRun(room,undefined,sampleJitter);
   run.recordedPath = [copy(run.head)];
   return run;
 }
@@ -114,7 +117,7 @@ function predictTurn(s:SimulationState,event:DirectionEvent){
   // Rapid perpendicular inputs still queue. Execution enforces the time and distance between corners.
   const rapid = s.lastInputAt !== null && event.time - s.lastInputAt < timing.minimumTurnInterval - EPSILON;
 
-  const latency = Math.max(0,timing.scheduleInput(event.time,s.config)-event.time);
+  const latency = Math.max(0,timing.scheduleInput(event.time,s.room.latencyMs ?? 0)-event.time);
   const jitterLimit = Math.max(0,timing.minimumTurnInterval/2);
   const earliestOffset = -Math.min(latency,jitterLimit);
   const jitter = jitterLimit>0
@@ -127,30 +130,13 @@ function predictTurn(s:SimulationState,event:DirectionEvent){
   s.lastInputAt = event.time;
 }
 function step(s:SimulationState,dt:number,turnDistance:number){
-  const p=s.profile,initialSpeed=s.speed;
-  const speedDuringTravel = p.food || p.rubbing ? undefined : p.movement.speedDuringTravel;
-  const rubDistance = speedDuringTravel ? findBoostSurface(s)?.distance ?? null : null;
-  const speedAfter = (duration:number) => speedDuringTravel
-    ? speedDuringTravel(initialSpeed,duration,rubDistance,p.movement.baseSpeed,p.movement.candidateHighSpeed)
-    : initialSpeed;
+  const p = s.profile;
   // Split the swept movement at the corner, leaving the rest of this frame
   // for motion in the new direction. A later keypress never rewrites this path.
   const distanceToTurn = turnDistance - s.distanceTravelled;
-  if (distanceToTurn < speedAfter(dt) * dt) {
-    if (!speedDuringTravel) {
-      dt = distanceToTurn / initialSpeed;
-    } else {
-      let lo = 0, hi = dt;
-      for (let i = 0; i < 35; i++) {
-        const mid = (lo + hi) / 2;
-        if (speedAfter(mid) * mid < distanceToTurn) lo = mid;
-        else hi = mid;
-      }
-      dt = hi;
-    }
-  }
-  const proposedSpeed=speedAfter(dt),v=vector[s.direction],from=copy(s.head);
-  const distance = proposedSpeed * dt;
+  if (distanceToTurn < s.speed * dt) dt = distanceToTurn / s.speed;
+  const v=vector[s.direction],from=copy(s.head);
+  const distance = s.speed * dt;
   const to={x:from.x+v.x*distance,y:from.y+v.y*distance};
   const tailTravelAfter = (distance:number) => p.growth.tailTravelAfter(s.bodyState,distance);
   const goal = s.trace?.endpoint ?? (s.mode === 'navigation' ? s.room.goal : null);
@@ -172,7 +158,6 @@ function step(s:SimulationState,dt:number,turnDistance:number){
   s.time+=dt*f;
   if (s.trace) sampleTrace(s.trace,from,s.head,s.distanceTravelled,distance*f);
   s.distanceTravelled+=distance*f;
-  s.speed=hit?speedAfter(dt*f):proposedSpeed;
   s.activeBoost=hit?null:findBoostSurface(s);
   if(hit)s.result={kind:hit.kind,elapsed:s.time,position:copy(s.head),detail:hit.detail};
   if (s.result) recordHead(s);

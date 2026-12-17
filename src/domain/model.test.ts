@@ -15,13 +15,13 @@ test('legacy maps default to zero countdown and fractional seconds survive JSON 
 });
 
 test('each gamemode transition removes its dedicated geometry and preserves shared map data',()=>{
-  const shared = {...newRoom(),food:[{x:8,y:14}]};
+  const shared = {...newRoom(),startingScore:3200,latencyMs:35,food:[{x:8,y:14}]};
   const goal = {x:33,y:11,width:2,height:3};
   const trace = [{x:8,y:8},{x:8,y:11}];
   const hotspots = [{id:'test',x:8,y:9,radius:1,start:0,warning:1,active:1}];
   for (const from of gameModes) {
     const original = validateRoom({...shared,mode:from,goal,trace,traceDifficulty:'hard',hotspots});
-    assert.equal(original.goal !== null,from==='navigation');
+    assert.equal(original.goal !== null,from==='navigation' || from==='tracer');
     assert.equal('trace' in original,from==='tracer');
     assert.equal(original.traceDifficulty,from==='tracer' ? 'hard' : undefined);
     assert.equal('hotspots' in original,from==='survival');

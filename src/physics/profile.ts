@@ -1,12 +1,5 @@
-import { calibratedProfileId, dalraeProfileId, type PhysicsProfileId, type Direction, type Obstacle, type Point, type Rect, type RunConfig } from '../domain/model.ts';
-import { dalraeProfile } from './dalrae-profile.ts';
-import { calibratedProfile } from './calibrated-profile.ts';
+import type { Direction, Obstacle, Point, Rect } from '../domain/model.ts';
 import type { RubbingState } from './calibrated-rubbing.ts';
-
-export const physicsProfileNames: Record<PhysicsProfileId,string> = {
-  [calibratedProfileId]:'Calibrated rubbing v1',
-  [dalraeProfileId]:'Dalrae reference',
-};
 
 export type Motion = { from: Point; to: Point };
 export type Hit = { fraction: number; kind: 'death' | 'completed'; detail: string };
@@ -14,15 +7,13 @@ export type BoostSource = { kind: 'obstacle' | 'boundary'; id: string; point: Po
 export type CornerEligibility = (head:Point, start:Point, end:Point, heading:Direction)=>boolean;
 export type Viewport = {width:number;height:number};
 export type FoodVelocity = {speed:number;foodSpeed:number};
-export type FoodVelocityInput = FoodVelocity & {rubbingSpeed:number;rubDistance:number|null;combo:boolean};
+export type FoodVelocityInput = FoodVelocity & {rubbingSpeed:number;combo:boolean};
 export type GrowthLengths = {visualLength:number;targetLength:number};
 
 export type PhysicsProfile = {
-  version: string;
   movement: {
     baseSpeed:number;
     candidateHighSpeed:number;
-    speedDuringTravel?:(speed:number,elapsed:number,rubDistance:number|null,baseSpeed:number,maxSpeed:number)=>number;
   };
   boost: {
     distance:number;
@@ -62,16 +53,10 @@ export type PhysicsProfile = {
   timing: {
     resolveTurn:(current:Direction,requested:Direction)=>Direction;
     retainSpeedOnTurn:(speed:number,previous:Direction,next:Direction)=>number;
-    scheduleInput:(arrivalSeconds:number,config:RunConfig)=>number;
+    scheduleInput:(arrivalSeconds:number,latencyMs:number)=>number;
     predictTurnDistance:(distanceTravelled:number,speed:number,delaySeconds:number)=>number;
     minimumTurnInterval: number;
     minimumTurnDistance: number;
     rapidInputDelay: number;
   };
 };
-
-export { calibratedProfile };
-
-export function physicsProfileFor(id:PhysicsProfileId|undefined) {
-  return id===dalraeProfileId ? dalraeProfile : calibratedProfile;
-}

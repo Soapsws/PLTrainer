@@ -1,6 +1,6 @@
 import { defaultTraceDifficulty, modeFor, type GameMode, type PersonalBest, type RoomDefinition } from '../domain/model.ts';
 import type { SimulationState } from '../simulation/engine.ts';
-import { traceAccuracy } from '../simulation/modes.ts';
+import { traceAccuracy } from '../simulation/trace-scoring.ts';
 
 export function readPersonalBest(value: unknown, mode: GameMode): PersonalBest|undefined {
   if (!value || typeof value !== 'object' || !('mode' in value) || value.mode !== mode) return;
@@ -36,6 +36,8 @@ export function sameCourse(a: RoomDefinition, b: RoomDefinition) {
     const {arena,spawn,obstacles,goal,food,trace,hotspots} = room;
     return {
       mode,arena,spawn:mode==='tracer' ? undefined : spawn,obstacles,goal,food:food ?? [],trace:trace ?? [],
+      startingScore:room.startingScore ?? 0,
+      latencyMs:room.latencyMs ?? 0,
       traceDifficulty:mode==='tracer' ? room.traceDifficulty ?? defaultTraceDifficulty : undefined,
       hotspots:hotspots ?? [],
     };

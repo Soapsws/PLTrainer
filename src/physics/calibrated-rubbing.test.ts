@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calibratedProfileId, dalraeProfileId, defaultConfig, newRoom, type RunConfig } from '../domain/model.ts';
+import { newRoom } from '../domain/model.ts';
 import { advanceTo, queueDirection } from '../simulation/engine.ts';
 import { createRunWithoutJitter as createRun } from '../simulation/run-test-fixtures.ts';
 import { advanceRubbing, rubbingCalibration as tuning, type RubbingState } from './calibrated-rubbing.ts';
 
 const fresh = ():RubbingState => ({charge:0,speed:1.5,targetSpeed:1.5});
 const near = (actual:number,expected:number) => assert.ok(Math.abs(actual-expected)<1e-9,`${actual} != ${expected}`);
-const config:RunConfig = {...defaultConfig,physicsProfile:calibratedProfileId};
 const openRoom = () => ({...newRoom(),arena:{width:120,height:40},obstacles:[],spawn:{x:8,y:12,direction:'right' as const}});
 const rail = {id:'rail',x:4,y:12.2,width:110,height:.3,boostable:true};
 
@@ -46,9 +45,9 @@ test('calibrated rubbing preserves charge history and applies separate rise and 
 
 test('calibrated runs reset to base speed and only rub eligible parallel obstacle segments',()=>{
   const room = openRoom();
-  const perpendicular = createRun({...room,obstacles:[rail],spawn:{...room.spawn,direction:'down'}},config);
+  const perpendicular = createRun({...room,obstacles:[rail],spawn:{...room.spawn,direction:'down'}});
   assert.equal(perpendicular.activeBoost,null);
-  const parallel = createRun({...room,obstacles:[rail]},config);
+  const parallel = createRun({...room,obstacles:[rail]});
   assert.equal(parallel.activeBoost?.id,'rail');
   advanceTo(parallel,.3);
   near(parallel.rubbing!.charge,1);
@@ -58,20 +57,20 @@ test('calibrated runs reset to base speed and only rub eligible parallel obstacl
   near(parallel.rubbing!.charge,beforeTurn);
   assert.equal(parallel.activeBoost,null);
   for (const walls of [[],[{...rail,boostable:false}]]) {
-    const run = createRun({...room,obstacles:walls},config);
+    const run = createRun({...room,obstacles:walls});
     assert.deepEqual(run.rubbing,fresh());
     advanceTo(run,20);
     near(run.speed,1.5);
     near(run.rubbing!.charge,0);
   }
-  const besideBoundary = createRun({...room,spawn:{...room.spawn,y:.3}},config);
+  const besideBoundary = createRun({...room,spawn:{...room.spawn,y:.3}});
   assert.equal(besideBoundary.activeBoost,null);
 });
 
 test('calibrated movement and charge are independent of render frame cadence',()=>{
   const room = {...openRoom(),obstacles:[rail]};
   const samples = [60,120,144].map(fps=>{
-    const run = createRun(room,config);
+    const run = createRun(room);
     queueDirection(run,'up',1.33);
     queueDirection(run,'right',1.88);
     for (let frame=1;frame<=fps*3;frame++) advanceTo(run,frame/fps);
@@ -83,16 +82,10 @@ test('calibrated movement and charge are independent of render frame cadence',()
   for (const sample of samples.slice(1)) sample.forEach((value,index)=>near(value,samples[0][index]));
 });
 
-test('profile selection stays fixed for a run and the provisional food contribution stays separate',()=>{
-  const selection:RunConfig = {...config};
+test('the provisional food contribution stays separate from calibrated rubbing',()=>{
   const room = {...openRoom(),obstacles:[rail]};
-  const run = createRun(room,selection);
-  selection.physicsProfile = dalraeProfileId;
-  const fallback = createRun(room,selection);
-  assert.equal(run.profile.version,calibratedProfileId);
-  assert.equal(fallback.profile.version,dalraeProfileId);
-  assert.equal(fallback.rubbing,null);
-  const control = createRun(room,config);
+  const run = createRun(room);
+  const control = createRun(room);
   run.bodyState.combo = 5;
   run.bodyState.lastPickupAt = 0;
   advanceTo(run,.3);

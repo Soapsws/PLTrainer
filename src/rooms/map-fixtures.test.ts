@@ -1,32 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultConfig, directionBetween, physicsProfileIds } from '../domain/model.ts';
-import { dalraeProfile } from '../physics/dalrae-profile.ts';
+import { directionBetween } from '../domain/model.ts';
+import { calibratedProfile } from '../physics/calibrated-profile.ts';
 import { advanceTo, queueDirection } from '../simulation/engine.ts';
 import { createRunWithoutJitter as createRun } from '../simulation/run-test-fixtures.ts';
-import { hotspotPhase, traceAccuracy } from '../simulation/modes.ts';
+import { hotspotPhase } from '../simulation/modes.ts';
+import { traceAccuracy } from '../simulation/trace-scoring.ts';
 import { loadRooms, makeStored } from './repository.ts';
-import { mapTemplates, modePracticeMaps } from './templates.ts';
+import { mapTemplates, modePracticeMaps } from './map-fixtures.ts';
 
 function practice(name: string) {
   const template = mapTemplates.find(item=>item.definition.name===name);
   assert.ok(template);
   const map = makeStored(template.definition);
-  return createRun(map.definition,map.local.config);
+  return createRun(map.definition);
 }
 
-test('a fresh library includes both mode practice maps and all earlier starter maps', () => {
+test('a fresh library starts empty', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>null}});
   try {
-    const maps = loadRooms();
-    assert.deepEqual(maps.map(map=>map.definition.name),
-      [...mapTemplates,...modePracticeMaps].map(map=>map.definition.name));
-    for (const map of maps) {
-      const run = createRun(map.definition,defaultConfig);
-      advanceTo(run,.5);
-      assert.equal(run.result,null,map.definition.name);
-    }
+    assert.deepEqual(loadRooms(),[]);
   } finally {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
     else delete (globalThis as {localStorage?:Storage}).localStorage;
@@ -35,7 +29,7 @@ test('a fresh library includes both mode practice maps and all earlier starter m
 
 test('the Tracer practice map can be followed through every switchback', () => {
   const map = modePracticeMaps[0].definition;
-  const run = createRun(map,defaultConfig);
+  const run = createRun(map);
   let time = 0;
   for (let i=1; i<map.trace.length-1; i++) {
     const [previous,corner,next] = map.trace.slice(i-1,i+2);
@@ -57,12 +51,12 @@ test('the Survival practice map shows staggered overlapping warnings and allows 
   });
   assert.equal(new Set(fills).size,3);
   assert.ok(Math.max(Math.abs(north.x-east.x),Math.abs(north.y-east.y)) < north.radius*fills[0]+east.radius*fills[1]);
-  const straight = createRun(map,defaultConfig);
+  const straight = createRun(map);
   advanceTo(straight,4);
   assert.equal(Boolean(straight.result),false);
   advanceTo(straight,7);
   assert.equal(straight.result?.detail,'hotspot');
-  const escape = createRun(map,defaultConfig);
+  const escape = createRun(map);
   queueDirection(escape,'up',2);
   queueDirection(escape,'right',6);
   advanceTo(escape,10);
@@ -70,21 +64,19 @@ test('the Survival practice map shows staggered overlapping warnings and allows 
 });
 
 test('boost straight gives room to accelerate and then decay beyond the wall', () => {
-  for (const physicsProfile of physicsProfileIds) {
-    const run = createRun(practice('Boost straight').room,{...defaultConfig,physicsProfile});
-    advanceTo(run,12);
-    assert.equal(run.activeBoost?.id,'boost-wall');
-    assert.ok(run.speed > 2);
-    while (run.activeBoost && !run.result) advanceTo(run,run.time+.1);
-    const leftWallAt = run.time;
-    advanceTo(run,leftWallAt+2);
-    assert.equal(run.result,null);
-    const speed = run.speed;
-    assert.ok(speed > dalraeProfile.movement.baseSpeed);
-    advanceTo(run,leftWallAt+3);
-    assert.equal(run.result,null);
-    assert.ok(run.speed < speed);
-  }
+  const run = practice('Boost straight');
+  advanceTo(run,12);
+  assert.equal(run.activeBoost?.id,'boost-wall');
+  assert.ok(run.speed > 2);
+  while (run.activeBoost && !run.result) advanceTo(run,run.time+.1);
+  const leftWallAt = run.time;
+  advanceTo(run,leftWallAt+2);
+  assert.equal(run.result,null);
+  const speed = run.speed;
+  assert.ok(speed > calibratedProfile.movement.baseSpeed);
+  advanceTo(run,leftWallAt+3);
+  assert.equal(run.result,null);
+  assert.ok(run.speed < speed);
 });
 
 test('food trail awards score, grows the body, and activates the food combo', () => {
@@ -92,7 +84,7 @@ test('food trail awards score, grows the body, and activates the food combo', ()
   advanceTo(run,9);
   assert.equal(run.result,null);
   assert.ok(run.bodyState.score >= 60);
-  assert.ok(run.speed > dalraeProfile.movement.baseSpeed);
+  assert.ok(run.speed > calibratedProfile.movement.baseSpeed);
   assert.ok(run.bodyState.visualLength > 2);
 });
 

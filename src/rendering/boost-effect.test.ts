@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultConfig, maxStartingScore, newRoom, physicsProfileIds } from '../domain/model.ts';
+import { maxStartingScore, newRoom } from '../domain/model.ts';
 import { advanceTo, createRun } from '../simulation/engine.ts';
 import { activeBoostEffect, boostEffectPalette, boostEffectStyle, paintBoostEffect } from './boost-effect.ts';
 import { surfaceEdgeWidth } from './arena.ts';
@@ -12,31 +12,29 @@ const room = {
   obstacles:[{id:'rail',x:4,y:10.4,width:5,height:1,boostable:true}],
 };
 
-test('boost visuals use each profile range and stop when contact ends despite retained speed',()=>{
-  for (const physicsProfile of physicsProfileIds) {
-    const run = createRun(room,{...defaultConfig,physicsProfile});
-    const range = run.profile.boost.distance;
-    assert.equal(activeBoostEffect(run),null);
-    advanceTo(run,.5);
-    assert.equal(activeBoostEffect(run)?.point,run.activeBoost?.point);
-    assert.equal(activeBoostEffect(run)?.regime,'surface-flare');
-    const source = run.activeBoost!;
-    for (const [fraction,regime] of [[0,'dual-flare'],[.25,'dual-flare'],[.251,'surface-flare'],
-      [.60,'surface-flare'],[.601,'arc'],[1,'arc'],[1.01,null]] as const) {
-      const sample = {...run,activeBoost:{...source,distance:range*fraction}};
-      assert.equal(activeBoostEffect(sample)?.regime ?? null,regime);
-    }
-    assert.equal(activeBoostEffect(run,{dualFlare:.55,surfaceFlare:.8})?.regime,'dual-flare');
-    advanceTo(run,3.5);
-    assert.ok(run.speed>run.profile.movement.baseSpeed);
-    assert.equal(run.activeBoost,null);
-    assert.equal(activeBoostEffect(run),null);
+test('boost visuals use the calibrated range and stop when contact ends despite retained speed',()=>{
+  const run = createRun(room);
+  const range = run.profile.boost.distance;
+  assert.equal(activeBoostEffect(run),null);
+  advanceTo(run,.5);
+  assert.equal(activeBoostEffect(run)?.point,run.activeBoost?.point);
+  assert.equal(activeBoostEffect(run)?.regime,'surface-flare');
+  const source = run.activeBoost!;
+  for (const [fraction,regime] of [[0,'dual-flare'],[.25,'dual-flare'],[.251,'surface-flare'],
+    [.60,'surface-flare'],[.601,'arc'],[1,'arc'],[1.01,null]] as const) {
+    const sample = {...run,activeBoost:{...source,distance:range*fraction}};
+    assert.equal(activeBoostEffect(sample)?.regime ?? null,regime);
   }
+  assert.equal(activeBoostEffect(run,{dualFlare:.55,surfaceFlare:.8})?.regime,'dual-flare');
+  advanceTo(run,3.5);
+  assert.ok(run.speed>run.profile.movement.baseSpeed);
+  assert.equal(run.activeBoost,null);
+  assert.equal(activeBoostEffect(run),null);
 });
 
 test('rubbing regimes draw the requested flares and pin both ends of the animated arc',()=>{
   for (const [distance,expectedFlares,expectedArc] of [[.12,2,false],[.4,1,true],[.68,0,true]] as const) {
-    const run = createRun({...room,obstacles:[{...room.obstacles[0],y:10+distance}]},defaultConfig);
+    const run = createRun({...room,obstacles:[{...room.obstacles[0],y:10+distance}]});
     advanceTo(run,.5);
     const flares:number[][] = [];
     const paths:number[][][] = [];
@@ -69,24 +67,22 @@ test('rubbing regimes draw the requested flares and pin both ends of the animate
 
 test('flare bases scale independently with the active surface stroke and player thickness',()=>{
   const pixel = 1/80;
-  for (const physicsProfile of physicsProfileIds) {
-    const sizes = [0,3000,maxStartingScore].map(startingScore=>{
-      const run = createRun({...room,obstacles:[{...room.obstacles[0],y:10.16}]},{...defaultConfig,physicsProfile,startingScore});
-      advanceTo(run,.5);
-      const widths:number[] = [];
-      const ctx = {
-        save(){}, restore(){}, translate(){}, rotate(){}, beginPath(){}, quadraticCurveTo(){}, closePath(){}, fill(){},
-        createLinearGradient(){return {addColorStop(){}};},
-        moveTo(_x:number,y:number){widths.push(-2*y);},
-      } as unknown as CanvasRenderingContext2D;
-      const width = run.profile.growth.thicknessForLength(run.bodyState.targetLength);
-      paintBoostEffect(ctx,run,pixel,width,defaultColors.wallBorder);
-      return widths;
-    });
-    assert.equal(sizes[0][0],sizes[2][0]);
-    assert.ok(sizes[0][2]<sizes[1][2] && sizes[1][2]<sizes[2][2]);
-    assert.ok(surfaceEdgeWidth('boundary',pixel)>surfaceEdgeWidth('obstacle',pixel));
-  }
+  const sizes = [0,3000,maxStartingScore].map(startingScore=>{
+    const run = createRun({...room,obstacles:[{...room.obstacles[0],y:10.16}],startingScore});
+    advanceTo(run,.5);
+    const widths:number[] = [];
+    const ctx = {
+      save(){}, restore(){}, translate(){}, rotate(){}, beginPath(){}, quadraticCurveTo(){}, closePath(){}, fill(){},
+      createLinearGradient(){return {addColorStop(){}};},
+      moveTo(_x:number,y:number){widths.push(-2*y);},
+    } as unknown as CanvasRenderingContext2D;
+    const width = run.profile.growth.thicknessForLength(run.bodyState.targetLength);
+    paintBoostEffect(ctx,run,pixel,width,defaultColors.wallBorder);
+    return widths;
+  });
+  assert.equal(sizes[0][0],sizes[2][0]);
+  assert.ok(sizes[0][2]<sizes[1][2] && sizes[1][2]<sizes[2][2]);
+  assert.ok(surfaceEdgeWidth('boundary',pixel)>surfaceEdgeWidth('obstacle',pixel));
 });
 
 test('dark border colors keep their hue ordering with a brighter glow and emissive core',()=>{

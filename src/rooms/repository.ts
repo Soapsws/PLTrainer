@@ -1,61 +1,52 @@
-import { dalraeWorldCandidates, referenceScoreForLength } from '../physics/reference.ts';
-import { calibratedProfileId, dalraeProfileId, defaultConfig, modeFor, newRoom, physicsProfileIds, validateRoom, validateConfig, type PersonalBests, type RunConfig, type StoredRoom } from '../domain/model.ts';
+import { modeFor, newRoom, validateRoom, type StoredRoom } from '../domain/model.ts';
 
-import { mapTemplates, modePracticeMaps } from './templates.ts';
 import { readPersonalBest } from './personal-best.ts';
+import { readColorOverrides } from '../rendering/colors.ts';
 
 const KEY = 'vector-movement-rooms-v1';
-const libraryVersion = 3;
+const libraryVersion = 4;
 
-function addModePracticeMaps(rooms: StoredRoom[]): StoredRoom[] {
-  return [...rooms, ...modePracticeMaps
-    .filter(map=>!rooms.some(room=>room.id===map.id))
-    .map(map=>makeStored(map.definition,map.id))];
-}
-
-function loadConfig(config: RunConfig & { startingLength?: number }, migratePhysics:boolean): RunConfig {
-  const physicsProfile = migratePhysics ? calibratedProfileId : config.physicsProfile ?? calibratedProfileId;
-  if (config.startingScore === undefined && typeof config.startingLength === 'number') {
-    const length = config.startingLength;
-    const validLegacyLength = Number.isFinite(length) && length >= .5 && length <= 200;
-    const score = validLegacyLength
-      ? referenceScoreForLength(Math.max(dalraeWorldCandidates.defaultLength, length))
-      : NaN;
-    return validateConfig({startingScore: score, latencyMs: config.latencyMs, physicsProfile});
-  }
-  return validateConfig({...config,physicsProfile});
+function legacyStartingScore(config?: { startingScore?: number; startingLength?: number }) {
+  if (config?.startingScore !== undefined) return config.startingScore;
+  const length = config?.startingLength;
+  if (typeof length !== 'number') return undefined;
+  // A legacy starting length included the initial two-unit body.
+  return Number.isFinite(length) && length >= .5 && length <= 200 ? Math.max(0,length-2) / .3 * 10 : NaN;
 }
 
 export function loadRooms(): StoredRoom[] {
   const raw = localStorage.getItem(KEY);
-  if (!raw) return addModePracticeMaps(mapTemplates.map(template=>makeStored(template.definition)));
+  if (!raw) return [];
   try {
     const saved = JSON.parse(raw);
     const legacy = Array.isArray(saved);
-    const list = legacy ? saved : saved?.version === 2 || saved?.version === libraryVersion ? saved.rooms : null;
-    const migratePhysics = legacy || saved?.version === 2;
+    const version = saved?.version;
+    const list = legacy ? saved : [2,3,libraryVersion].includes(version) ? saved.rooms : null;
     if (!Array.isArray(list)) throw new Error();
-    const rooms = list.map(room => {
-      const definition = validateRoom(room.definition);
+    return list.map(room => {
+      const startingScore = room.definition?.startingScore === undefined
+        ? legacyStartingScore(room.local.config)
+        : room.definition.startingScore;
+      const latencyMs = room.definition?.latencyMs === undefined ? room.local.config?.latencyMs : room.definition.latencyMs;
+      const definition = validateRoom({...room.definition,startingScore,latencyMs});
       const mode = modeFor(definition);
-      const personalBests:PersonalBests = {};
-      for (const id of physicsProfileIds) {
-        const legacyBest = id===dalraeProfileId ? room.local.personalBest : undefined;
-        const best = readPersonalBest(room.local.personalBests?.[id] ?? legacyBest,mode);
-        if (best) personalBests[id] = best;
-      }
+      const colors = readColorOverrides(room.local.colors);
+      // Older Tracer scores used a different matcher. Older records from the removed
+      // physics profile also cannot be used for the current rules.
+      const previousBest = version === libraryVersion ? room.local.personalBest
+        : mode !== 'tracer' ? room.local.personalBests?.['calibrated-rubbing-v1'] : undefined;
+      const personalBest = readPersonalBest(previousBest,mode);
       return {
         id: String(room.id),
         definition,
         local: {
-          config: loadConfig(room.local.config,migratePhysics),
           lastDeath: room.local.lastDeath ?? null,
           starred: room.local.starred === true,
-          ...(Object.keys(personalBests).length ? {personalBests} : {}),
+          ...(Object.keys(colors).length ? {colors} : {}),
+          ...(personalBest ? {personalBest} : {}),
         },
       };
     });
-    return legacy ? addModePracticeMaps(rooms) : rooms;
   } catch {
     throw new Error('Saved maps could not be read. Existing browser data was left untouched.');
   }
@@ -70,5 +61,5 @@ export function saveRooms(rooms: StoredRoom[]) {
 }
 
 export function makeStored(definition = newRoom(), id: string = crypto.randomUUID()): StoredRoom {
-  return {id, definition: validateRoom(definition), local: {config: {...defaultConfig}, lastDeath: null}};
+  return {id, definition: validateRoom(definition), local: {lastDeath: null}};
 }

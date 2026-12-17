@@ -1,3 +1,5 @@
+import type { Colors } from '../rendering/colors.ts';
+
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Point = { x: number; y: number };
 export type Rect = Point & { width: number; height: number };
@@ -15,20 +17,13 @@ export const gameModeNames: Record<GameMode,string> = {
 export type Hotspot = Point & {
   id:string; radius:number; start:number; warning:number; active:number; repeat?:number;
 };
-export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[] };
-export const dalraeProfileId = 'dalrae-local-1';
-export const calibratedProfileId = 'calibrated-rubbing-v1';
-export const physicsProfileIds = [calibratedProfileId,dalraeProfileId] as const;
-export type PhysicsProfileId = typeof physicsProfileIds[number];
-export type RunConfig = { startingScore: number; latencyMs: number; physicsProfile?: PhysicsProfileId };
+export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[] };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
   | {mode:'tracer'; accuracy:number}
   | {mode:'navigation'};
-export type PersonalBests = Partial<Record<PhysicsProfileId,PersonalBest>>;
-export type RoomLocalState = { config: RunConfig; lastDeath: Point | null; starred?: boolean; personalBests?: PersonalBests };
+export type RoomLocalState = { lastDeath: Point | null; starred?: boolean; personalBest?: PersonalBest; colors?: Partial<Colors> };
 export type StoredRoom = { id: string; definition: RoomDefinition; local: RoomLocalState };
-export const defaultConfig: RunConfig = { startingScore: 0, latencyMs: 0, physicsProfile: calibratedProfileId };
 export const directions: Direction[] = ['up','down','left','right'];
 export const vector: Record<Direction, Point> = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
 export function cloneRoom(room: RoomDefinition): RoomDefinition { return structuredClone(room); }
@@ -70,6 +65,11 @@ export function traceEndpoint(points:readonly Point[], arena:RoomDefinition['are
   const left = Math.max(0,x), top = Math.max(0,y);
   return {x:left,y:top,width:Math.min(arena.width,x+size)-left,height:Math.min(arena.height,y+size)-top};
 }
+export function roomGoal(room:RoomDefinition):Rect|null {
+  const mode = modeFor(room);
+  if (mode === 'tracer') return room.goal ?? traceEndpoint(room.trace ?? [],room.arena);
+  return mode === 'navigation' ? room.goal : null;
+}
 export function hotspotBounds(spot:Pick<Hotspot,'x'|'y'|'radius'>, progress = 1):Rect {
   const half = spot.radius * progress;
   return {x:spot.x-half,y:spot.y-half,width:2*half,height:2*half};
@@ -86,13 +86,15 @@ export function validateRoom(value: unknown): RoomDefinition {
   if (typeof v.name !== 'string' || !v.name.trim() || v.name.length > 80) throw new Error('Name must contain 1–80 characters');
   const countdown = v.countdown === undefined ? 0 : v.countdown;
   if (!finite(countdown) || countdown < 0) throw new Error('Countdown must be a nonnegative number of seconds.');
+  const startingScore = validateStartingScore(v.startingScore);
+  const latencyMs = validateLatency(v.latencyMs);
   if (!v.arena || !finite(v.arena.width) || !finite(v.arena.height) || v.arena.width <= 0 || v.arena.height <= 0 || v.arena.width > 1000 || v.arena.height > 1000) throw new Error('Arena dimensions must be between 0 and 1000');
   if (v.mode !== undefined && !gameModes.includes(v.mode)) throw new Error('Unknown gamemode');
   const mode = modeFor(v);
   if (mode === 'navigation') {
     if (!v.goal) throw new Error('Navigation maps need a goal.');
-    rect(v.goal,'Goal',v.arena);
   }
+  if ((mode === 'navigation' || mode === 'tracer') && v.goal != null) rect(v.goal,'Goal',v.arena);
   if (mode === 'tracer' && (!Array.isArray(v.trace) || v.trace.length < 2)) {
     throw new Error('Tracer maps need a start point and at least one segment.');
   }
@@ -156,6 +158,8 @@ export function validateRoom(value: unknown): RoomDefinition {
     schemaVersion: 1,
     name: v.name,
     countdown,
+    startingScore,
+    latencyMs,
     arena: {width:v.arena.width,height:v.arena.height},
     spawn: {x:spawn.x,y:spawn.y,direction:spawn.direction},
     obstacles: v.obstacles.map((o:Obstacle)=>({id:o.id,x:o.x,y:o.y,width:o.width,height:o.height,boostable:o.boostable})),
@@ -164,23 +168,27 @@ export function validateRoom(value: unknown): RoomDefinition {
     ...(mode === 'tracer' ? {trace: v.trace.map(({x,y}:Point)=>({x,y})),traceDifficulty} : {}),
     ...(mode !== 'survival' || v.hotspots === undefined ? {} : {hotspots: v.hotspots.map(({id,x,y,radius,start,warning,active,repeat}:Hotspot)=>
       ({id,x,y,radius,start,warning,active,...(repeat === undefined ? {} : {repeat})}))}),
-    goal: mode !== 'navigation' ? null : {x:v.goal.x,y:v.goal.y,width:v.goal.width,height:v.goal.height}
+    goal: (mode === 'navigation' || mode === 'tracer') && v.goal
+      ? {x:v.goal.x,y:v.goal.y,width:v.goal.width,height:v.goal.height}
+      : null
   };
 }
 // Trainer input limit in points, independent of the profile’s growth curve.
 export const maxStartingScore = 6600;
 
-export function validateConfig(config: RunConfig): RunConfig {
-  const {startingScore, latencyMs, physicsProfile} = config;
+export function validateStartingScore(startingScore:unknown = 0):number {
   if (!finite(startingScore) || startingScore < 0 || startingScore > maxStartingScore) {
     throw new Error(`Starting score must be 0–${maxStartingScore} points`);
   }
-  if (!finite(latencyMs) || latencyMs < 0 || latencyMs > 1000) {
-    throw new Error('Latency must be 0–1000 ms');
+  return startingScore;
+}
+
+export const maxLatencyMs = 1000;
+
+export function validateLatency(latencyMs: unknown = 0):number {
+  if (!finite(latencyMs) || latencyMs < 0 || latencyMs > maxLatencyMs) {
+    throw new Error(`Latency must be 0–${maxLatencyMs} ms`);
   }
-  if (physicsProfile !== undefined && !physicsProfileIds.includes(physicsProfile)) {
-    throw new Error('Unknown physics profile');
-  }
-  return {startingScore, latencyMs, ...(physicsProfile === undefined ? {} : {physicsProfile})};
+  return latencyMs;
 }
 export function roomJSON(room: RoomDefinition): string { return JSON.stringify(room,null,2)+'\n'; }
