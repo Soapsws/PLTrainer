@@ -5,6 +5,7 @@ import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{adv
 import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
+import {recordDraft,startHistory,undoDraft} from './editor/history.ts';
 import {moveTraceStart,pointInArena} from './editor/trace-path.ts';
 import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,type WallCopy} from './editor/map-clipboard.ts';
 import type {EditorOverlay} from './rendering/modes.ts';
@@ -508,7 +509,27 @@ type ComponentMenu = {client:Point} & ({kind:'copy';item:MapClipboardItem} | {ki
 
 function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   stored:StoredRoom;colors:Colors;onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
-}){const[draft,setDraft]=useState(()=>cloneRoom(stored.definition)),[sel,setSel]=useState<string|null>(null),[mode,setMode]=useState<'visual'|'json'>('visual'),[json,setJson]=useState(roomJSON(stored.definition)),[error,setError]=useState(''),drag=useRef<EditorDrag|null>(null);const change=(f:(r:RoomDefinition)=>void)=>setDraft(prev=>{const next=cloneRoom(prev);f(next);return next});const selected=draft.obstacles.find(o=>o.id===sel);const setNum=(scope:'arena'|'spawn'|'goal'|'obstacle',key:string,n:number)=>change(r=>{const obj:any=scope==='obstacle'?r.obstacles.find(o=>o.id===sel):(r as any)[scope];if(obj)obj[key]=n});const tools = useModeTools(draft,change,mode==='visual');
+}) {
+  const [history,setHistory] = useState(()=>startHistory(stored.definition));
+  const {draft,json:draftJSON} = history.present;
+  const [sel,setSel] = useState<string|null>(null);
+  const [mode,setMode] = useState<'visual'|'json'>('visual');
+  const [json,setJson] = useState(draftJSON);
+  const [error,setError] = useState('');
+  const drag = useRef<EditorDrag|null>(null);
+  const gesture = useRef<symbol|undefined>(undefined);
+
+  const change = (edit:(room:RoomDefinition)=>void,group?:symbol) => setHistory(previous=>{
+    const next = cloneRoom(previous.present.draft);
+    edit(next);
+    return recordDraft(previous,next,group);
+  });
+  const selected = draft.obstacles.find(wall=>wall.id===sel);
+  const setNum = (scope:'arena'|'obstacle',key:string,value:number) => change(room=>{
+    const target = scope==='arena' ? room.arena : room.obstacles.find(wall=>wall.id===sel);
+    if (target) Object.assign(target,{[key]:value});
+  });
+  const tools = useModeTools(draft,change,mode==='visual');
   const gameMode = modeFor(draft);
   const tracePoints = gameMode==='tracer' ? draft.trace : undefined;
   const traceStart = tracePoints?.[0];
@@ -578,7 +599,6 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
       window.removeEventListener('keydown',escape);
     };
   },[componentMenu]);
-  const draftJSON = roomJSON(draft);
   const unappliedJSON = mode==='json' && json!==draftJSON;
   const hasUnsavedChanges = unappliedJSON || draftJSON!==roomJSON(stored.definition);
   useEffect(()=>{
@@ -608,7 +628,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   const applyDefinition = (definition:RoomDefinition) => {
     tools.reset();
     drag.current = null;
-    setDraft(definition);
+    setHistory(previous=>recordDraft(previous,definition));
     setMode('visual');
     setError('');
   };
@@ -635,7 +655,10 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     setPendingMode(null);
   };
   const onPointer = (point: Point, kind: 'down' | 'move' | 'up', worldPerPixel: number) => {
-    const toolCursor = drag.current ? undefined : tools.pointer(point,kind,worldPerPixel);
+    if (kind==='down') gesture.current = Symbol();
+    const group = gesture.current;
+    if (kind==='up') gesture.current = undefined;
+    const toolCursor = drag.current ? undefined : tools.pointer(point,kind,worldPerPixel,group);
     if (toolCursor !== undefined) {
       if (kind==='down') setSel(null);
       return toolCursor;
@@ -733,7 +756,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
           break;
         }
       }
-    });
+    },group);
     if (active.kind === 'wall-edge' || active.kind === 'goal-edge') return wallResizeCursor(active.edge);
     return active.kind === 'wall-corner' ? 'nwse-resize' : 'move';
   };
@@ -749,6 +772,18 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     try { onSave(validateRoom(draft)); }
     catch (error) { setError((error as Error).message); }
   };
+  const canUndo = history.past.length>0 && !unappliedJSON;
+  const undo = () => {
+    if (!canUndo) return;
+    tools.reset();
+    drag.current = null;
+    gesture.current = undefined;
+    setSel(null);
+    setComponentMenu(null);
+    setError('');
+    if (mode==='json') setJson(history.past.at(-1)!.json);
+    setHistory(undoDraft);
+  };
   const cancel = () => {
     if (hasUnsavedChanges && !window.confirm('Discard unsaved map edits?')) return;
     onCancel();
@@ -756,7 +791,12 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   return <div className="screen editor">
     <header>
       <h1>Edit {draft.name}</h1>
-      <div className="actions">{button('Cancel',cancel)}{button('Save map',save,'primary')}</div>
+      <div className="actions">
+        <button type="button" onClick={undo} disabled={!canUndo}
+          title={unappliedJSON ? 'Apply or discard the JSON edits first.' : undefined}>Undo</button>
+        {button('Cancel',cancel)}
+        {button('Save map',save,'primary')}
+      </div>
     </header>
     {error && <p className="error editor-error" role="alert">{error}</p>}
     <div className="editor-main">

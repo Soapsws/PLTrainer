@@ -108,6 +108,7 @@ h4 { font-size: 13px; }
 .preview, .map-panel, .game-map { overflow: hidden; }
 .preview { flex: 1; min-height: 140px; padding: 5px; --corner-size: 17px; --corner-color: #78879a; }
 .editor { display: flex; flex-direction: column; padding: 14px 18px; gap: 12px; }
+.editor header button:disabled { opacity: .5; cursor: default; background: transparent; }
 .editor-main { display: grid; grid-template-columns: minmax(0,1fr) 270px; gap: 12px; min-height: 0; flex: 1; }
 .map-panel { min-height: 0; display: flex; flex-direction: column; }
 .map-panel .world { flex: 1; min-height: 0; }

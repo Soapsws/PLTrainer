@@ -5,7 +5,7 @@ import { moveTraceCorner, pointInArena, snapTracePoint } from './trace-path.ts';
 import type { EditorOverlay } from '../rendering/modes.ts';
 
 type Tool = 'draw'|'move'|'hotspot'|null;
-type Change = (edit:(room:RoomDefinition)=>void)=>void;
+type Change = (edit:(room:RoomDefinition)=>void,gesture?:symbol)=>void;
 
 export function useModeTools(room:RoomDefinition, change:Change, visual:boolean) {
   const [tool,setTool] = useState<Tool>(null);
@@ -56,14 +56,14 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
     return ()=>window.removeEventListener('keydown',onKey);
   },[mode,tool,visual,change]);
 
-  function pointer(point:Point, kind:'down'|'move'|'up', worldPerPixel:number):string|undefined {
+  function pointer(point:Point, kind:'down'|'move'|'up', worldPerPixel:number, gesture?:symbol):string|undefined {
     if (mode === 'tracer' && tool === 'draw') {
       if (kind === 'up') traceDragging.current = false;
       if (kind === 'down') traceDragging.current = true;
       if (traceDragging.current) {
         const target = pointInArena(point,room.arena);
         const last = trace.at(-1);
-        if (!last && kind === 'down') change(draft=>{draft.trace=[target]});
+        if (!last && kind === 'down') change(draft=>{draft.trace=[target]},gesture);
         else if (last) updatePreview(snapTracePoint(last,target));
       }
       return 'crosshair';
@@ -80,7 +80,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
       } else if (movedCorner.current) {
         const {index,points} = movedCorner.current;
         const next = moveTraceCorner(points,index,pointInArena(point,room.arena));
-        change(draft=>{draft.trace=next});
+        change(draft=>{draft.trace=next},gesture);
       }
       return 'move';
     }
@@ -90,7 +90,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
           ...pointInArena(point,room.arena),id:crypto.randomUUID(),
           radius:2,start:3,warning:2,active:1.5,repeat:7,
         };
-        change(draft=>{(draft.hotspots ??= []).push(spot)});
+        change(draft=>{(draft.hotspots ??= []).push(spot)},gesture);
         setHotspotId(spot.id);
         chooseTool(null);
       }
@@ -112,7 +112,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
           } else {
             Object.assign(spot,pointInArena({x:active.spot.x+dx,y:active.spot.y+dy},room.arena));
           }
-        });
+        },gesture);
         return active.resize ? 'nwse-resize' : 'move';
       }
       const hit = hotspotAt(room,point,worldPerPixel);
