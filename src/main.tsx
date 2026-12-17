@@ -481,7 +481,10 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
           <label>Map name<input value={draft.name} onChange={e=>change(r=>{r.name=e.target.value})}/></label>
           <label>Countdown <span>seconds</span>
             <input type="number" min="0" step="any" value={draft.countdown ?? 0}
-              onChange={e=>change(r=>{r.countdown=Number(e.currentTarget.value)})}/>
+              onChange={event=>{
+                const countdown = Number(event.currentTarget.value);
+                change(room=>{room.countdown=countdown});
+              }}/>
           </label>
           {stored.local.personalBests && !sameCourse(stored.definition,draft) &&
             <p className="note">Saving this course change resets its personal bests.</p>}
