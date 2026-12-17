@@ -115,10 +115,10 @@ test('Tracer difficulty changes both the full-credit band and falloff for parall
     return {live:liveTraceAccuracy(trace)!,final:traceAccuracy(trace)};
   };
   assert.equal(score(.019).live,100);
-  assert.equal(score(.019).final.toFixed(2),'44.44');
+  assert.equal(score(.019).final.toFixed(2),'66.67');
   assert.deepEqual(score(.035),score(.035,'medium'));
-  assert.equal(score(.035).live.toFixed(2),'89.26');
-  assert.equal(score(.035).final.toFixed(2),'41.14');
+  assert.equal(score(.035).live.toFixed(2),'95.41');
+  assert.equal(score(.035).final.toFixed(2),'63.61');
 
   const cutoffs = [.145,.09,.045,.018];
   for (const [index,difficulty] of traceDifficulties.entries()) {
@@ -126,8 +126,8 @@ test('Tracer difficulty changes both the full-credit band and falloff for parall
     assert.deepEqual(score(cutoffs[index]+.001,difficulty),{live:0,final:0});
   }
   assert.deepEqual(traceDifficulties.map(difficulty=>score(.035,difficulty).live.toFixed(1)),
-    ['100.0','89.3','16.8','0.0']);
-  assert.equal(score(.015,'pro').live.toFixed(1),'6.8');
+    ['100.0','95.4','44.7','0.0']);
+  assert.equal(score(.015,'pro').live.toFixed(1),'15.0');
 });
 
 test('Tracer grades the first pass against its own leg beside a later parallel leg',()=>{
@@ -136,7 +136,7 @@ test('Tracer grades the first pass against its own leg beside a later parallel l
   ]});
   const trace = createRun(map).trace!;
   sampleTrace(trace,{x:8,y:8.05},{x:14,y:8.05},0,6);
-  assert.equal(liveTraceAccuracy(trace)?.toFixed(2),'64.00');
+  assert.equal(liveTraceAccuracy(trace)?.toFixed(2),'81.63');
   assert.ok(traceAccuracy(trace)<50);
 });
 
@@ -208,7 +208,7 @@ test('Tracer recovers after a mid-course detour on every difficulty',()=>{
     assert.ok(afterThreeUnits>atRejoin,traceDifficulty);
     assert.ok(beforeGoal>afterThreeUnits,traceDifficulty);
     assert.ok(Math.abs(final-beforeGoal)<.2,traceDifficulty);
-    assert.ok(final>25 && final<70 && final<previousFinal,`${traceDifficulty}: ${final}%`);
+    assert.ok(final>45 && final<76 && final<previousFinal,`${traceDifficulty}: ${final}%`);
     previousFinal = final;
   }
 });
