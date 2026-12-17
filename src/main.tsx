@@ -1,6 +1,6 @@
 let startupError='';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
-import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
+import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeObstacle, resizeWallEdge, rotationHandle, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
 import { fitObstacle, obstacleContains, rectCenter } from './domain/obstacles.ts';
@@ -17,6 +17,7 @@ import {exportLibrary,mergeLibraries,readLibraryBackup} from './rooms/library-ba
 import {maxFolderNameLength,removeFolder,type MapFolder,type MapLibrary} from './rooms/folders.ts';
 import {installPrebuiltMaps} from './rooms/prebuilt.ts';
 import {formatArenaDimensions} from './physics/world-units.ts';
+import { defaultTraceDifficulty, traceDifficulties, type TraceDifficulty } from './domain/model.ts';
 const button = (label:string, fn:()=>void, cls='', shortcut?:string) =>
   <button type="button" className={cls} aria-keyshortcuts={shortcut} onClick={fn}>
     {label}{shortcut && <> <em>({shortcut})</em></>}
@@ -362,7 +363,7 @@ function Appearance({room,colors,onChange,onClose}:{
   </dialog>;
 }
 
-type PlayerSettings = Pick<RoomDefinition,'startingScore'|'latencyMs'|'speedMultiplier'>;
+type PlayerSettings = Pick<RoomDefinition,'startingScore'|'latencyMs'|'speedMultiplier'|'countdown'>;
 
 function PlayerSettingsFields({value,onChange}:{
   value:PlayerSettings;
@@ -381,32 +382,43 @@ function PlayerSettingsFields({value,onChange}:{
       <input type="number" min="0" step="any" value={value.speedMultiplier ?? 1}
         onChange={event=>onChange({speedMultiplier:Number(event.currentTarget.value)})}/>
     </label>
+    <label>Countdown <span>seconds</span>
+      <input type="number" min="0" step="any" value={value.countdown ?? 0}
+        onChange={event=>onChange({countdown:Number(event.currentTarget.value)})}/>
+    </label>
   </>;
 }
 
-function PlayerSettingsDialog({map,onClose,onSave}:{
-  map:StoredRoom;
+function PlayerSettingsDialog({definition,hasPersonalBest,onClose,onSave}:{
+  definition:RoomDefinition;
+  hasPersonalBest?:boolean;
   onClose:()=>void;
-  onSave:(definition:RoomDefinition)=>void;
+  onSave:(settings:PlayerSettings)=>void;
 }){
   const dialog = useRef<HTMLDialogElement>(null);
   const [settings,setSettings] = useState<PlayerSettings>({
-    startingScore:map.definition.startingScore ?? 0,latencyMs:map.definition.latencyMs ?? 0,
-    speedMultiplier:map.definition.speedMultiplier ?? 1,
+    startingScore:definition.startingScore ?? 0,latencyMs:definition.latencyMs ?? 0,
+    speedMultiplier:definition.speedMultiplier ?? 1,countdown:definition.countdown ?? 0,
   });
   const [error,setError] = useState('');
-  const definition = {...map.definition,...settings};
   useEffect(()=>{dialog.current?.showModal()},[]);
   return <dialog ref={dialog} className="modal appearance" aria-labelledby="player-settings-title"
     onCancel={event=>{event.preventDefault();onClose()}}>
-    <h2 id="player-settings-title">Player settings · {map.definition.name}</h2>
+    <h2 id="player-settings-title">Player settings · {definition.name}</h2>
     <form onSubmit={event=>{
       event.preventDefault();
-      try { onSave(validateRoom(definition)); }
+      try {
+        onSave({
+          startingScore:validateStartingScore(settings.startingScore),
+          latencyMs:validateLatency(settings.latencyMs),
+          speedMultiplier:validateSpeedMultiplier(settings.speedMultiplier),
+          countdown:validateCountdown(settings.countdown),
+        });
+      }
       catch (error) { setError((error as Error).message); }
     }}>
       <PlayerSettingsFields value={settings} onChange={next=>setSettings(previous=>({...previous,...next}))}/>
-      {map.local.personalBest && !sameCourse(map.definition,definition) &&
+      {hasPersonalBest && !sameCourse(definition,{...definition,...settings}) &&
         <p className="note">Saving these changes resets this map’s personal best.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
@@ -527,7 +539,10 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const [goalSelected,setGoalSelected] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
   const [mode,setMode] = useState<'visual'|'json'>('visual');
-  const [json,setJson] = useState(draftJSON);
+  const [jsonOverride,setJson] = useState<string|null>(null);
+  const json = jsonOverride ?? draftJSON;
+  const [nameEdit,setNameEdit] = useState<string|null>(null);
+  const [showPlayerSettings,setShowPlayerSettings] = useState(false);
   const [error,setError] = useState('');
   const drag = useRef<EditorDrag|null>(null);
   const gesture = useRef<symbol|undefined>(undefined);
@@ -656,7 +671,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (mode==='json') return;
     tools.reset();
     setComponentMenu(null);
-    setJson(draftJSON);
+    setJson(null);
     setMode('json');
     setError('');
   };
@@ -670,6 +685,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     tools.reset();
     drag.current = null;
     setHistory(previous=>recordDraft(previous,definition));
+    setJson(null);
     setMode('visual');
     setError('');
   };
@@ -841,7 +857,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     const onKey = (event:KeyboardEvent) => {
       if (event.key!=='Backspace' || event.repeat || event.defaultPrevented ||
           event.metaKey || event.ctrlKey || event.altKey || editorRef.current?.closest('[hidden]')) return;
-      if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],dialog')) return;
       if (goalSelected && gameMode==='navigation' && goal) {
         removeGoal();
       } else if (!tools.removeHotspot() && !deleteWall() && !tools.removeDrawingVertex()) {
@@ -876,7 +892,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setGoalSelected(false);
     setComponentMenu(null);
     setError('');
-    if (mode==='json') setJson(history.past.at(-1)!.json);
+    setJson(null);
     setHistory(undoDraft);
   };
   const cancel = () => {
@@ -884,9 +900,41 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     onCancel();
   };
   return <div className="screen editor" ref={editorRef}>
-    <header>
-      <h1>Edit {draft.name}</h1>
+    <header className="editor-toolbar">
+      <h1 className="editor-title">
+        {nameEdit===null ? <button type="button" className="rename-map"
+          disabled={unappliedJSON} aria-label={`Rename map: ${draft.name}`} onClick={()=>setNameEdit(draft.name)}>
+          <span>{draft.name}</span><span aria-hidden="true">✎</span>
+        </button> : <input aria-label="Map name" autoFocus maxLength={80} value={nameEdit}
+          onFocus={event=>event.currentTarget.select()}
+          onChange={event=>setNameEdit(event.currentTarget.value)}
+          onBlur={()=>{
+            const name = nameEdit.trim();
+            if (name && name!==draft.name) change(room=>{room.name=name});
+            setNameEdit(null);
+          }}
+          onKeyDown={event=>{
+            if (event.key==='Escape') {
+              event.preventDefault();
+              setNameEdit(null);
+            }
+            if (event.key==='Enter') event.currentTarget.blur();
+          }}/>}
+      </h1>
+      <label className="editor-toolbar-field">Gamemode<select value={gameMode} disabled={unappliedJSON} onChange={event=>{
+        const selectedMode = event.currentTarget.value as GameMode;
+        if (selectedMode!==gameMode) setPendingMode({mode:selectedMode});
+      }}>{gameModes.map(value=><option key={value} value={value}>{gameModeNames[value]}</option>)}</select></label>
+      {gameMode==='tracer' && <label className="editor-toolbar-field">Difficulty
+        <select value={draft.traceDifficulty ?? defaultTraceDifficulty} disabled={unappliedJSON} onChange={event=>{
+          const difficulty = event.currentTarget.value as TraceDifficulty;
+          change(room=>{room.traceDifficulty=difficulty});
+        }}>{traceDifficulties.map(difficulty=><option key={difficulty} value={difficulty}>
+          {difficulty[0].toUpperCase()+difficulty.slice(1)}
+        </option>)}</select>
+      </label>}
       <div className="actions">
+        <button type="button" disabled={unappliedJSON} onClick={()=>setShowPlayerSettings(true)}>Player settings</button>
         <button type="button" onClick={undo} disabled={!canUndo}
           title={unappliedJSON ? 'Apply or discard the JSON edits first.' : undefined}>Undo</button>
         {button('Cancel',cancel)}
@@ -894,6 +942,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       </div>
     </header>
     {error && <p className="error editor-error" role="alert">{error}</p>}
+    {stored.local.personalBest && !sameCourse(stored.definition,draft) &&
+      <p className="note editor-note">Saving this course change resets its personal best.</p>}
     <div className="editor-main">
       <section className="map-panel">
         <CanvasView room={draft} colors={colors} displayMode={displayMode} selected={sel} allowNavigation
@@ -918,25 +968,10 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       <aside className="inspector">
         <div className="tabs">{button('Visual',beginVisual,mode==='visual'?'active':'')}{button('JSON',beginJSON,mode==='json'?'active':'')}</div>
         {mode==='json' ? <>
-          <textarea className="jsonbox" aria-label="Map JSON" value={json} onChange={e=>setJson(e.target.value)} spellCheck={false}/>
+          <textarea className="jsonbox" aria-label="Map JSON" value={json}
+            onChange={event=>setJson(event.currentTarget.value===draftJSON ? null : event.currentTarget.value)} spellCheck={false}/>
           {button('Apply JSON to draft',applyJSON,'primary')}
         </> : <>
-          <label>Map name<input value={draft.name} onChange={e=>change(r=>{r.name=e.target.value})}/></label>
-          <label>Countdown <span>seconds</span>
-            <input type="number" min="0" step="any" value={draft.countdown ?? 0}
-              onChange={event=>{
-                const countdown = Number(event.currentTarget.value);
-                change(room=>{room.countdown=countdown});
-              }}/>
-          </label>
-          {stored.local.personalBest && !sameCourse(stored.definition,draft) &&
-            <p className="note">Saving this course change resets its personal bests.</p>}
-          <label>Gamemode<select value={gameMode} onChange={e=>{
-            const selectedMode = e.currentTarget.value as GameMode;
-            if (selectedMode !== gameMode) setPendingMode({mode:selectedMode});
-          }}>{gameModes.map(value=><option key={value} value={value}>{gameModeNames[value]}</option>)}</select></label>
-          <h3>Player settings</h3>
-          <PlayerSettingsFields value={draft} onChange={settings=>change(room=>{Object.assign(room,settings)})}/>
           <p className="note">Map positions and dimensions use world units.</p>
           {tools.controls}
           {gameMode==='tracer' && button('Play to Create Trace',()=>{
@@ -1008,6 +1043,11 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     </div>
     {pendingMode && <ModeChangeDialog draft={draft} next={pendingMode.mode}
       onCancel={()=>setPendingMode(null)} onConfirm={confirmModeChange}/>}
+    {showPlayerSettings && <PlayerSettingsDialog definition={draft} onClose={()=>setShowPlayerSettings(false)}
+      onSave={settings=>{
+        change(room=>{Object.assign(room,settings)});
+        setShowPlayerSettings(false);
+      }}/>}
   </div>;
 }
 function SpawnFields({value,onChange}:{
@@ -1330,7 +1370,7 @@ useEffect(()=>{
   const key = (e:KeyboardEvent) => {
     if (modal) return;
     const target = e.target as HTMLElement;
-    if (target.closest('input,textarea,select,[contenteditable=true]')) return;
+    if (target.closest('input,textarea,select,[contenteditable=true],dialog')) return;
     if ((playing || screen==='editor') && e.code==='KeyX' && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       if (!e.repeat) setDisplayMode(nextDisplayMode);
@@ -1515,9 +1555,9 @@ return <>
   {actionMap && (modal==='json' || modal==='delete') &&
     <MapDialog key={`${modal}:${actionMap.id}`} map={actionMap} kind={modal}
       onClose={closeMapDialog} onDelete={()=>deleteMap(actionMap)} onDownload={()=>download(actionMap)}/>}
-  {actionMap && modal==='settings' && <PlayerSettingsDialog key={actionMap.id} map={actionMap}
-    onClose={closeMapDialog} onSave={definition=>{
-      if (saveDefinition(actionMap,definition)) {
+  {actionMap && modal==='settings' && <PlayerSettingsDialog key={actionMap.id} definition={actionMap.definition}
+    hasPersonalBest={Boolean(actionMap.local.personalBest)} onClose={closeMapDialog} onSave={settings=>{
+      if (saveDefinition(actionMap,validateRoom({...actionMap.definition,...settings}))) {
         setSelectedId(actionMap.id);
         closeMapDialog();
       }

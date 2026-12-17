@@ -109,6 +109,16 @@ h4 { font-size: 13px; }
 .preview { flex: 1; min-height: 140px; padding: 5px; --corner-size: 17px; --corner-color: #78879a; }
 .editor { display: flex; flex-direction: column; padding: 14px 18px; gap: 12px; }
 .editor header button:disabled { opacity: .5; cursor: default; background: transparent; }
+.screen .editor-toolbar { flex-wrap: wrap; justify-content: flex-start; gap: 8px 20px; }
+.editor-toolbar .actions { margin-inline-start: auto; }
+.editor-title { min-width: 0; max-width: min(100%, 28rem); }
+.editor-title .rename-map { display: flex; align-items: baseline; gap: 8px; max-width: 100%; padding: 4px 0; font: inherit; text-align: left; }
+.rename-map span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rename-map span:last-child { color: var(--muted); font-size: .75em; }
+.editor-title input { min-width: 12ch; margin: 0; padding: 4px 0; font: inherit; }
+.editor-toolbar-field { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+.editor-toolbar-field select { width: auto; margin: 0; }
+.editor-note { margin: 0; }
 .editor-main { display: grid; grid-template-columns: minmax(0,1fr) 270px; gap: 12px; min-height: 0; flex: 1; }
 .map-panel { min-height: 0; display: flex; flex-direction: column; }
 .map-panel .world { flex: 1; min-height: 0; }

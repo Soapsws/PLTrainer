@@ -104,8 +104,7 @@ export function validateRoom(value: unknown): RoomDefinition {
   const v = value as any;
   if (!v || typeof v !== 'object' || v.schemaVersion !== 1) throw new Error('Unsupported or missing schemaVersion (expected 1)');
   if (typeof v.name !== 'string' || !v.name.trim() || v.name.length > 80) throw new Error('Name must contain 1–80 characters');
-  const countdown = v.countdown === undefined ? 0 : v.countdown;
-  if (!finite(countdown) || countdown < 0) throw new Error('Countdown must be a nonnegative number of seconds.');
+  const countdown = validateCountdown(v.countdown);
   const startingScore = validateStartingScore(v.startingScore);
   const latencyMs = validateLatency(v.latencyMs);
   const speedMultiplier = validateSpeedMultiplier(v.speedMultiplier);
@@ -225,6 +224,11 @@ export function validateRoom(value: unknown): RoomDefinition {
 }
 // Trainer input limit in points, independent of the profile’s growth curve.
 export const maxStartingScore = 6600;
+
+export function validateCountdown(countdown:unknown = 0):number {
+  if (!finite(countdown) || countdown < 0) throw new Error('Countdown must be a nonnegative number of seconds.');
+  return countdown;
+}
 
 export function validateStartingScore(startingScore:unknown = 0):number {
   if (!finite(startingScore) || startingScore < 0 || startingScore > maxStartingScore) {

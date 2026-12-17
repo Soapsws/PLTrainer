@@ -1,4 +1,6 @@
 import { vector, type Point } from '../domain/model.ts';
+import { obstacleLocal, type RotatedRect } from '../domain/obstacles.ts';
+import { segmentRectFraction } from '../physics/geometry.ts';
 import type { SimulationState } from '../simulation/engine.ts';
 import { surfaceEdgeWidth } from './arena.ts';
 
@@ -99,6 +101,16 @@ function drawFlare(ctx:CanvasRenderingContext2D, from:Point, angle:number, lengt
   ctx.restore();
 }
 
+function facingSurface(box:RotatedRect, contact:Point, axis:Point):Point {
+  // Start outside the visible shape even when the player's head overlaps it.
+  const reach = Math.hypot(box.width,box.height)+1;
+  const outside = {x:contact.x-axis.x*reach,y:contact.y-axis.y*reach};
+  const entry = segmentRectFraction(obstacleLocal(box,outside),obstacleLocal(box,contact),box);
+  if (entry===null) return contact;
+  const offset = (1-entry)*reach;
+  return {x:contact.x-axis.x*offset,y:contact.y-axis.y*offset};
+}
+
 export function paintBoostEffect(ctx:CanvasRenderingContext2D, run:SimulationState, pixel:number,
   playerWidth:number, surfaceColor:string, snakeColor=surfaceColor) {
   const effect = activeBoostEffect(run);
@@ -106,28 +118,36 @@ export function paintBoostEffect(ctx:CanvasRenderingContext2D, run:SimulationSta
   const {head,time} = run;
   const {point,kind,regime} = effect;
   const dx = point.x-head.x, dy = point.y-head.y;
-  const span = Math.hypot(dx,dy);
+  const distance = Math.hypot(dx,dy);
   const heading = vector[run.direction];
-  const axis = span>0 ? {x:dx/span,y:dy/span} : {x:-heading.y,y:heading.x};
+  const axis = distance>0 ? {x:dx/distance,y:dy/distance} : {x:-heading.y,y:heading.x};
   const angle = Math.atan2(axis.y,axis.x);
   const pulse = 1+.12*Math.sin(time*36);
   const obstacle = kind==='obstacle' ? run.room.obstacles.find(wall=>wall.id===run.activeBoost?.id) : undefined;
   const segment = obstacle?.kind==='snake-segment' ? obstacle : undefined;
+  const stroke = segment?.height ?? surfaceEdgeWidth(kind,pixel);
+  const border = stroke/2;
+  const contact = obstacle ? facingSurface(segment ? segment : {
+    ...obstacle,x:obstacle.x-border,y:obstacle.y-border,
+    width:obstacle.width+stroke,height:obstacle.height+stroke,
+  },point,axis) : {x:point.x-axis.x*border,y:point.y-axis.y*border};
+  const player = {x:head.x+axis.x*playerWidth/2,y:head.y+axis.y*playerWidth/2};
+  const span = (contact.x-player.x)*axis.x+(contact.y-player.y)*axis.y;
   const palette = boostEffectPalette(segment ? snakeColor : surfaceColor);
-  const {surface,player,minimumFlareWidthPixels} = boostEffectStyle;
+  const {surface,player:playerStyle,minimumFlareWidthPixels} = boostEffectStyle;
   const minimumWidth = minimumFlareWidthPixels*pixel;
+  const flareSpan = span>0 ? span : 4*pixel;
 
   ctx.save();
-  if (regime!=='dual-flare') drawArc(ctx,head,point,axis,span,pixel,time,palette);
+  if (regime!=='dual-flare' && span>0) drawArc(ctx,player,contact,axis,span,pixel,time,palette);
   if (regime!=='arc') {
-    const stroke = segment?.height ?? surfaceEdgeWidth(kind,pixel);
     const gapFraction = regime==='dual-flare' ? surface.nearGapFraction : surface.middleGapFraction;
-    const length = Math.min(span*gapFraction,stroke*surface.lengthPerStroke*pulse);
-    drawFlare(ctx,point,angle+Math.PI,length,Math.max(minimumWidth,stroke*surface.widthPerStroke)*pulse/2,palette);
+    const length = Math.min(flareSpan*gapFraction,stroke*surface.lengthPerStroke*pulse);
+    drawFlare(ctx,contact,angle+Math.PI,length,Math.max(minimumWidth,stroke*surface.widthPerStroke)*pulse/2,palette);
   }
   if (regime==='dual-flare') {
-    const length = Math.min(span*player.nearGapFraction,playerWidth*player.lengthPerStroke*pulse);
-    drawFlare(ctx,head,angle,length,Math.max(minimumWidth,playerWidth*player.widthPerStroke)*pulse/2,palette);
+    const length = Math.min(flareSpan*playerStyle.nearGapFraction,playerWidth*playerStyle.lengthPerStroke*pulse);
+    drawFlare(ctx,player,angle,length,Math.max(minimumWidth,playerWidth*playerStyle.widthPerStroke)*pulse/2,palette);
   }
   ctx.restore();
 }
