@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { modeFor, newRoom, roomJSON, validateRoom, type Hotspot } from '../domain/model.ts';
+import { modeFor, newRoom, roomJSON, traceDifficulties, validateRoom, type Hotspot } from '../domain/model.ts';
 import { moveTraceCorner, moveTraceStart, snapTracePoint } from '../editor/trace-path.ts';
 import { calibratedProfile } from '../physics/calibrated-profile.ts';
 import { advanceTo, endTraceRecording, queueDirection } from './engine.ts';
@@ -66,7 +66,7 @@ test('Tracer grades a shorter route on the final straight before it reaches the 
   advanceTo(run,15/speed);
   assert.equal(run.result?.kind,'completed');
   assert.ok(run.distanceTravelled<(run.trace!.target.length * run.trace!.spacing));
-  assert.equal(traceAccuracy(run.trace!),live,'entering the goal should preserve accuracy');
+  assert.ok(Math.abs(traceAccuracy(run.trace!)-live)<1e-10,'entering the goal should preserve accuracy');
 });
 
 test('Tracer does not charge for aligned final travel after a longer approach',()=>{
@@ -86,7 +86,7 @@ test('Tracer does not charge for aligned final travel after a longer approach',(
     advanceTo(run,23/speed);
     assert.equal(run.result?.kind,'completed');
     assert.ok(run.distanceTravelled>(trace.target.length * trace.spacing));
-    assert.ok(Math.abs(traceAccuracy(trace)-beforeGoal)<.2);
+    assert.ok(Math.abs(traceAccuracy(trace)-beforeGoal)<.5,`Live ${beforeGoal}%, final ${traceAccuracy(trace)}%`);
     assert.ok(traceAccuracy(trace)<100,'the earlier turn error still lowers accuracy');
   }
 });
@@ -107,32 +107,36 @@ test('Tracer live accuracy grades covered samples while final accuracy includes 
   assert.ok(traceAccuracy(trace)<liveTraceAccuracy(trace)!);
 });
 
-test('Tracer difficulty changes the full-credit band for parallel lines and shares the one-unit cutoff',()=>{
+test('Tracer difficulty changes both the full-credit band and falloff for parallel lines',()=>{
   const map = {...openRoom(),mode:'tracer' as const,trace:[{x:8,y:8},{x:16,y:8}]};
   const score = (offset:number, difficulty?:'easy'|'medium'|'hard'|'pro') => {
     const trace = createRun({...map,traceDifficulty:difficulty}).trace!;
     sampleTrace(trace,{x:8,y:8+offset},{x:12,y:8+offset},0,4);
     return {live:liveTraceAccuracy(trace)!,final:traceAccuracy(trace)};
   };
-  assert.deepEqual(score(.10),{live:100,final:200/3});
-  assert.deepEqual(score(.25),score(.25,'medium'));
-  assert.equal(score(.25).live.toFixed(2),'97.22');
-  assert.equal(score(.25).final.toFixed(2),'64.81');
+  assert.equal(score(.019).live,100);
+  assert.equal(score(.019).final.toFixed(2),'44.44');
+  assert.deepEqual(score(.035),score(.035,'medium'));
+  assert.equal(score(.035).live.toFixed(2),'89.26');
+  assert.equal(score(.035).final.toFixed(2),'41.14');
 
-  const difficulties = ['easy','medium','hard','pro'] as const;
-  const [easy,medium,hard,pro] = difficulties.map(difficulty=>score(.20,difficulty).live);
-  assert.equal(easy,100);
-  assert.ok(easy>medium && medium>hard && hard>pro);
-  for (const difficulty of difficulties) assert.deepEqual(score(1,difficulty),{live:0,final:0});
+  const cutoffs = [.145,.09,.045,.018];
+  for (const [index,difficulty] of traceDifficulties.entries()) {
+    assert.equal(score(0,difficulty).live,100);
+    assert.deepEqual(score(cutoffs[index]+.001,difficulty),{live:0,final:0});
+  }
+  assert.deepEqual(traceDifficulties.map(difficulty=>score(.035,difficulty).live.toFixed(1)),
+    ['100.0','89.3','16.8','0.0']);
+  assert.equal(score(.015,'pro').live.toFixed(1),'6.8');
 });
 
 test('Tracer grades the first pass against its own leg beside a later parallel leg',()=>{
   const map = validateRoom({...openRoom(),mode:'tracer',trace:[
-    {x:8,y:8},{x:14,y:8},{x:14,y:10},{x:9,y:10},{x:9,y:8.4},{x:13,y:8.4},
+    {x:8,y:8},{x:14,y:8},{x:14,y:10},{x:9,y:10},{x:9,y:8.08},{x:13,y:8.08},
   ]});
   const trace = createRun(map).trace!;
-  sampleTrace(trace,{x:8,y:8.25},{x:14,y:8.25},0,6);
-  assert.equal(liveTraceAccuracy(trace)?.toFixed(2),'97.22');
+  sampleTrace(trace,{x:8,y:8.05},{x:14,y:8.05},0,6);
+  assert.equal(liveTraceAccuracy(trace)?.toFixed(2),'64.00');
   assert.ok(traceAccuracy(trace)<50);
 });
 
@@ -180,24 +184,33 @@ test('Tracer continues past the target length and finishes on swept entry into t
   assert.ok(traceAccuracy(run.trace!)<40);
 });
 
-test('Tracer recovers after a mid-course detour without crediting it',()=>{
+test('Tracer recovers after a mid-course detour on every difficulty',()=>{
   const room = {...openRoom(),mode:'tracer' as const,trace:[{x:8,y:8},{x:20,y:8}]};
-  const trace = createRun(room).trace!;
-  const detour = [{x:8,y:8},{x:10,y:8},{x:10,y:12},{x:11,y:12},{x:11,y:8}];
-  let distance = 0;
-  for (let index=1; index<detour.length; index++) {
-    const from = detour[index-1], to = detour[index];
-    const moved = Math.hypot(to.x-from.x,to.y-from.y);
-    sampleTrace(trace,from,to,distance,moved);
-    distance += moved;
+  let previousFinal = 100;
+  for (const traceDifficulty of traceDifficulties) {
+    const trace = createRun({...room,traceDifficulty}).trace!;
+    // Rejoin with the player and target midpoint samples out of phase.
+    const detour = [{x:8,y:8},{x:10,y:8},{x:10,y:12.012},{x:11,y:12.012},{x:11,y:8}];
+    let distance = 0;
+    for (let index=1; index<detour.length; index++) {
+      const from = detour[index-1], to = detour[index];
+      const moved = Math.hypot(to.x-from.x,to.y-from.y);
+      sampleTrace(trace,from,to,distance,moved);
+      distance += moved;
+    }
+    const atRejoin = liveTraceAccuracy(trace)!;
+    sampleTrace(trace,{x:11,y:8},{x:14,y:8},distance,3);
+    const afterThreeUnits = liveTraceAccuracy(trace)!;
+    sampleTrace(trace,{x:14,y:8},{x:19.99,y:8},distance+3,5.99);
+    const beforeGoal = liveTraceAccuracy(trace)!;
+    sampleTrace(trace,{x:19.99,y:8},{x:20,y:8},distance+8.99,.01);
+    const final = traceAccuracy(trace);
+    assert.ok(afterThreeUnits>atRejoin,traceDifficulty);
+    assert.ok(beforeGoal>afterThreeUnits,traceDifficulty);
+    assert.ok(Math.abs(final-beforeGoal)<.2,traceDifficulty);
+    assert.ok(final>25 && final<70 && final<previousFinal,`${traceDifficulty}: ${final}%`);
+    previousFinal = final;
   }
-  const atRejoin = liveTraceAccuracy(trace)!;
-  sampleTrace(trace,{x:11,y:8},{x:14,y:8},distance,3);
-  const afterThreeUnits = liveTraceAccuracy(trace)!;
-  sampleTrace(trace,{x:14,y:8},{x:20,y:8},distance+3,6);
-  assert.ok(afterThreeUnits>atRejoin);
-  assert.ok(liveTraceAccuracy(trace)!>afterThreeUnits);
-  assert.ok(traceAccuracy(trace)>68 && traceAccuracy(trace)<76);
 });
 
 test('Tracer finishes on the custom end box and charges the skipped target tail',()=>{

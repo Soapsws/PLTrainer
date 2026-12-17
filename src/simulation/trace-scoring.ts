@@ -2,9 +2,16 @@ import { defaultTraceDifficulty, directionBetween, vector, type Point, type Rect
 
 const preferredSpacing = .05;
 const maxTargetSamples = 4096;
-const fullPenaltyDistance = 1;
+const finishProgressTolerance = 1;
 const distanceEpsilon = 1e-10;
-const fullCreditDistances: Record<TraceDifficulty,number> = {easy:.20,medium:.10,hard:.05,pro:0};
+const grading: Record<TraceDifficulty,{fullCredit:number;zeroCredit:number;missWeight:number}> = {
+  easy:{fullCredit:.04,zeroCredit:.145,missWeight:1.5},
+  medium:{fullCredit:.02,zeroCredit:.09,missWeight:2.5},
+  hard:{fullCredit:.006,zeroCredit:.045,missWeight:4},
+  pro:{fullCredit:0,zeroCredit:.018,missWeight:6},
+};
+
+export const traceScoringVersion = 6;
 
 type PathSample = Point & { direction:Point };
 export type TraceRun = {
@@ -15,7 +22,7 @@ export type TraceRun = {
   target: PathSample[];
   lastLegStart: number;
   lastLegDirection: Point;
-  fullCreditDistance: number;
+  grading: (typeof grading)[TraceDifficulty];
   samplesTaken: number;
   prefixCredit: Float64Array;
   liveAccuracy: number | null;
@@ -44,7 +51,7 @@ export function startTrace(points:Point[], endpoint:Rect, difficulty:TraceDiffic
   return {
     points,endpoint,traveledPath:[points[0]],spacing,target,lastLegStart:length-lengths.at(-1)!,
     lastLegDirection:vector[directionBetween(points.at(-2)!,points.at(-1)!)],
-    fullCreditDistance:fullCreditDistances[difficulty],samplesTaken:0,
+    grading:grading[difficulty],samplesTaken:0,
     prefixCredit:new Float64Array(sampleCount+1),liveAccuracy:null,livePrefix:0,minimumPrefix:0,
   };
 }
@@ -55,12 +62,20 @@ export function recordTracePoint(path:Point[], point:Point) {
   if (point.x !== previous.x || point.y !== previous.y) path.push({...point});
 }
 
-function matchCredit(sample:PathSample, x:number, y:number, dx:number, dy:number, fullCreditDistance:number) {
-  const xError = Math.abs(x-sample.x), yError = Math.abs(y-sample.y);
-  if (xError>=fullPenaltyDistance || yError>=fullPenaltyDistance ||
-      sample.direction.x*dx+sample.direction.y*dy<0) return 0;
-  const excess = Math.max(0,Math.hypot(xError,yError)-fullCreditDistance);
-  return Math.max(0,1-(excess/(fullPenaltyDistance-fullCreditDistance))**2);
+function matchCredit(trace:TraceRun, sample:PathSample, x:number, y:number, dx:number, dy:number) {
+  const {fullCredit,zeroCredit} = trace.grading;
+  const {direction} = sample;
+  const alignment = direction.x*dx+direction.y*dy;
+  if (alignment<0) return 0;
+
+  const offsetX = x-sample.x, offsetY = y-sample.y;
+  const sideways = Math.abs(offsetY*direction.x-offsetX*direction.y);
+  // Midpoint samples can be half a sample apart along the same line after a detour.
+  const along = Math.max(0,Math.abs(offsetX*direction.x+offsetY*direction.y) -
+    (alignment>0 ? trace.spacing/2 : 0));
+  if (sideways>=zeroCredit || along>=zeroCredit) return 0;
+  const excess = Math.max(0,Math.hypot(sideways,along)-fullCredit);
+  return Math.max(0,1-(excess/(zeroCredit-fullCredit))**2);
 }
 
 function matchSample(trace:TraceRun, x:number, y:number, dx:number, dy:number) {
@@ -70,8 +85,8 @@ function matchSample(trace:TraceRun, x:number, y:number, dx:number, dy:number) {
   const remaining = (end.x-x)*direction.x+(end.y-y)*direction.y;
   const sideways = (y-end.y)*direction.x-(x-end.x)*direction.y;
   let matchThrough = trace.target.length;
-  if (trace.livePrefix*trace.spacing+fullPenaltyDistance>=trace.lastLegStart &&
-      dx*direction.x+dy*direction.y>0 && Math.abs(sideways)<fullPenaltyDistance) {
+  if (trace.livePrefix*trace.spacing+finishProgressTolerance>=trace.lastLegStart &&
+      dx*direction.x+dy*direction.y>0 && Math.abs(sideways)<finishProgressTolerance) {
     // Account for visible progress along the final straight, even when a shorter
     // prefix could conceal missed samples by yielding a higher live percentage.
     const remainingSamples = Math.max(0,Math.floor(remaining/trace.spacing+.5-distanceEpsilon));
@@ -87,7 +102,7 @@ function matchSample(trace:TraceRun, x:number, y:number, dx:number, dy:number) {
   // The prior row at index-1 is the only state that can add this pair.
   for (let index=1; index<trace.prefixCredit.length; index++) {
     const above = trace.prefixCredit[index];
-    const credit = index<=matchThrough ? matchCredit(trace.target[index-1],x,y,dx,dy,trace.fullCreditDistance) : 0;
+    const credit = index<=matchThrough ? matchCredit(trace,trace.target[index-1],x,y,dx,dy) : 0;
     const matched = Math.max(above,left,diagonal+credit);
     trace.prefixCredit[index] = matched;
     if (index>=trace.minimumPrefix && (matched>left || index===trace.minimumPrefix)) {
@@ -115,10 +130,15 @@ export function sampleTrace(trace:TraceRun, from:Point, to:Point, distanceBefore
   }
 }
 
+function weightedAccuracy(trace:TraceRun, credit:number, total:number) {
+  // Weight missed credit across the route, including short legs and detours.
+  return 100*credit/(credit + (total-credit)*trace.grading.missWeight);
+}
+
 export function liveTraceAccuracy(trace:TraceRun) {
-  return trace.liveAccuracy;
+  return trace.liveAccuracy === null ? null : weightedAccuracy(trace,trace.liveAccuracy,100);
 }
 
 export function traceAccuracy(trace:TraceRun) {
-  return 200*trace.prefixCredit[trace.target.length]/(trace.samplesTaken+trace.target.length);
+  return weightedAccuracy(trace,2*trace.prefixCredit[trace.target.length],trace.samplesTaken+trace.target.length);
 }

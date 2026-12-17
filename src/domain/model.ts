@@ -26,7 +26,7 @@ export function timingBounds(timing:HotspotTiming):TimingBounds {
 export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[] };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
-  | {mode:'tracer'; accuracy:number}
+  | {mode:'tracer'; accuracy:number; scoringVersion?:number}
   | {mode:'navigation'};
 export type RoomLocalState = { lastDeath: Point | null; starred?: boolean; personalBest?: PersonalBest; colors?: Partial<Colors> };
 export type StoredRoom = { id: string; folderId?: string; definition: RoomDefinition; local: RoomLocalState };

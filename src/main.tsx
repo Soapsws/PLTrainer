@@ -9,7 +9,7 @@ import {recordDraft,startHistory,undoDraft} from './editor/history.ts';
 import {moveTraceStart,pointInArena} from './editor/trace-path.ts';
 import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,type WallCopy} from './editor/map-clipboard.ts';
 import type {EditorOverlay} from './rendering/modes.ts';
-import {liveTraceAccuracy,traceAccuracy} from './simulation/trace-scoring.ts';
+import {liveTraceAccuracy,traceAccuracy,traceScoringVersion} from './simulation/trace-scoring.ts';
 import {bestAfterRun,sameCourse} from './rooms/personal-best.ts';
 import {exportLibrary,mergeLibraries,readLibraryBackup} from './rooms/library-backup.ts';
 import {maxFolderNameLength,removeFolder,type MapFolder,type MapLibrary} from './rooms/folders.ts';
@@ -1011,7 +1011,10 @@ function personalBestSummary(map:StoredRoom) {
   const best = map.local.personalBest;
   switch (modeFor(map.definition)) {
     case 'survival': return {label:'Best time',value:best?.mode==='survival' ? `${best.seconds.toFixed(2)} s` : '—'};
-    case 'tracer': return {label:'Best accuracy',value:best?.mode==='tracer' ? `${best.accuracy.toFixed(1)}%` : '—'};
+    case 'tracer': return {
+      label:best?.mode==='tracer' && best.scoringVersion!==traceScoringVersion ? 'Best accuracy (previous rules)' : 'Best accuracy',
+      value:best?.mode==='tracer' ? `${best.accuracy.toFixed(1)}%` : '—',
+    };
     case 'navigation': return {label:'Verification',value:best?.mode==='navigation' ? 'Verified' : 'Not verified'};
     case 'freestyle': return null;
   }

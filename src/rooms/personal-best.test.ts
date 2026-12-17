@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoom, validateRoom } from '../domain/model.ts';
 import { advanceTo, createRun, createTraceRecording, endTraceRecording } from '../simulation/engine.ts';
-import { bestAfterRun, sameCourse } from './personal-best.ts';
+import { bestAfterRun, readPersonalBest, sameCourse } from './personal-best.ts';
+import { traceScoringVersion } from '../simulation/trace-scoring.ts';
 
 const room = {...newRoom(),obstacles:[]};
 
@@ -24,7 +25,13 @@ test('each mode records its own result and keeps the better attempt',()=>{
   const crash = createRun({...room,mode:'tracer',trace:[{x:5,y:14},{x:8,y:14},{x:8,y:16}]});
   advanceTo(crash,30);
   assert.equal(crash.result?.kind,'death');
-  assert.equal(bestAfterRun(undefined,crash)?.mode,'tracer');
+  const legacyBest = {mode:'tracer',accuracy:100} as const;
+  assert.deepEqual(readPersonalBest(legacyBest,'tracer'),legacyBest);
+  const crashBest = bestAfterRun(legacyBest,crash);
+  assert.equal(crashBest?.mode,'tracer');
+  assert.equal(crashBest.scoringVersion,traceScoringVersion);
+  assert.ok(crashBest.accuracy<legacyBest.accuracy);
+  assert.deepEqual(readPersonalBest(crashBest,'tracer'),crashBest);
   assert.equal(bestAfterRun(traceBest,crash),traceBest);
 
   const missed = createRun({...room,goal:{x:7,y:18,width:2,height:2}});

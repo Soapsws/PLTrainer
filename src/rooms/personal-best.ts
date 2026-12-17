@@ -1,6 +1,6 @@
 import { defaultTraceDifficulty, modeFor, type GameMode, type PersonalBest, type RoomDefinition } from '../domain/model.ts';
 import type { SimulationState } from '../simulation/engine.ts';
-import { traceAccuracy } from '../simulation/trace-scoring.ts';
+import { traceAccuracy, traceScoringVersion } from '../simulation/trace-scoring.ts';
 
 export function readPersonalBest(value: unknown, mode: GameMode): PersonalBest|undefined {
   if (!value || typeof value !== 'object' || !('mode' in value) || value.mode !== mode) return;
@@ -8,7 +8,13 @@ export function readPersonalBest(value: unknown, mode: GameMode): PersonalBest|u
   if (mode === 'survival' && 'seconds' in value && typeof value.seconds === 'number' &&
     Number.isFinite(value.seconds) && value.seconds >= 0) return {mode,seconds:value.seconds};
   if (mode === 'tracer' && 'accuracy' in value && typeof value.accuracy === 'number' &&
-    Number.isFinite(value.accuracy) && value.accuracy >= 0 && value.accuracy <= 100) return {mode,accuracy:value.accuracy};
+    Number.isFinite(value.accuracy) && value.accuracy >= 0 && value.accuracy <= 100) {
+    const scoringVersion = 'scoringVersion' in value ? value.scoringVersion : undefined;
+    if (scoringVersion === undefined) return {mode,accuracy:value.accuracy};
+    if (typeof scoringVersion === 'number' && Number.isSafeInteger(scoringVersion) && scoringVersion > 0) {
+      return {mode,accuracy:value.accuracy,scoringVersion};
+    }
+  }
 }
 
 export function bestAfterRun(current: PersonalBest|undefined, run: SimulationState): PersonalBest|undefined {
@@ -21,7 +27,9 @@ export function bestAfterRun(current: PersonalBest|undefined, run: SimulationSta
     case 'tracer': {
       if (!run.trace) return current;
       const accuracy = Math.min(100,traceAccuracy(run.trace));
-      return current?.mode !== 'tracer' || accuracy > current.accuracy ? {mode:'tracer',accuracy} : current;
+      if (current?.mode === 'tracer' && current.scoringVersion === traceScoringVersion &&
+        accuracy <= current.accuracy) return current;
+      return {mode:'tracer',accuracy,scoringVersion:traceScoringVersion};
     }
     case 'navigation':
       return run.result.kind === 'completed' && current?.mode !== 'navigation' ? {mode:'navigation'} : current;

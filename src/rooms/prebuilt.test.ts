@@ -2,10 +2,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { modeFor } from '../domain/model.ts';
 import { defaultColors } from '../rendering/colors.ts';
+import { liveTraceAccuracy, sampleTrace, startTrace, traceAccuracy } from '../simulation/trace-scoring.ts';
 import { removeFolder, type MapLibrary } from './folders.ts';
 import { exportLibrary, mergeLibraries, readLibraryBackup } from './library-backup.ts';
 import { installPrebuiltMaps, prebuiltMaps } from './prebuilt.ts';
 import { loadLibrary, makeStored, saveLibrary } from './repository.ts';
+
+test('Pro penalizes a wide final turn on Wall Stake before reaching the goal', () => {
+  const {trace:points,goal} = prebuiltMaps[0].definition;
+  assert.ok(points && goal);
+  for (const offset of [0,.06]) {
+    const trace = startTrace(points,goal,'pro');
+    const path = points.map(point=>({...point}));
+    path[path.length-2].y += offset;
+    path[path.length-1].y += offset;
+    path[path.length-1].x = goal.x-.01;
+    let distance = 0;
+    for (let index=1; index<path.length; index++) {
+      const from = path[index-1], to = path[index];
+      const moved = Math.hypot(to.x-from.x,to.y-from.y);
+      sampleTrace(trace,from,to,distance,moved);
+      distance += moved;
+    }
+    const beforeGoal = liveTraceAccuracy(trace)!;
+    const from = path.at(-1)!;
+    sampleTrace(trace,from,{x:goal.x,y:from.y},distance,goal.x-from.x);
+    const final = traceAccuracy(trace);
+    if (offset===0) assert.equal(final,100);
+    else assert.ok(final>70 && final<72);
+    assert.ok(Math.abs(final-beforeGoal)<.6,`Live ${beforeGoal}%, final ${final}%`);
+  }
+});
 
 test('a new and an existing library both get the released maps once', () => {
   const fresh = installPrebuiltMaps({rooms:[],folders:[]});
