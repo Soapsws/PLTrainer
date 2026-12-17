@@ -75,9 +75,9 @@ const editor = Boolean(handlePixelSize);
 paintArena(ctx,room.arena,t,modePixel,editor,colors.wallBorder);
 if (modeFor(room)==='navigation' && room.goal) paintGoal(ctx,room.goal,modePixel);
 for (const wall of room.obstacles) paintWall(ctx,wall,colors,t,modePixel,editor,wall.id===selected);
-const wallPaste = appearance?.editor?.wallPaste;
-if (editor && wallPaste) {
-  const {x,y,width,height} = wallPaste;
+const pastePreview = appearance?.editor?.pastePreview;
+if (editor && pastePreview) {
+  const {x,y,width,height} = pastePreview;
   ctx.save();
   ctx.fillStyle = '#a5beff28';
   ctx.strokeStyle = '#a5beff';

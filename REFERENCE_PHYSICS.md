@@ -4,8 +4,8 @@ The movement trainer retains an independent reference implementation of the phys
 [Dalrae1/Powerline.io at 166621a](https://github.com/Dalrae1/Powerline.io/tree/166621ad6b08d1ab68f2be041b0fdaae1e4ae3ff).
 The values below come from the reference source and are provisional for the
 original game. The selectable calibrated profile uses the separate rubbing
-model documented in [CALIBRATION.md](CALIBRATION.md). One trainer unit is one 50-coordinate client grid interval,
-equivalent to five server coordinates. Time is in seconds internally.
+model documented in [CALIBRATION.md](CALIBRATION.md). One trainer world unit equals 50 reference client coordinates
+or five reference server coordinates. The visible floor-dot pitch is 0.416 world units. Time is in seconds internally.
 
 | Mechanic | Trainer behavior | Source |
 |---|---|---|

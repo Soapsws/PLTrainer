@@ -4,6 +4,7 @@ export type Rect = Point & { width: number; height: number };
 export type Obstacle = Rect & { id: string; boostable: boolean };
 export const gameModes = ['freestyle','navigation','tracer','survival'] as const;
 export const maxTraceVertices = 500;
+export const maxHotspots = 100;
 export const traceDifficulties = ['easy','medium','hard','pro'] as const;
 export type TraceDifficulty = typeof traceDifficulties[number];
 export const defaultTraceDifficulty: TraceDifficulty = 'medium';
@@ -69,7 +70,7 @@ export function traceEndpoint(points:readonly Point[], arena:RoomDefinition['are
   const left = Math.max(0,x), top = Math.max(0,y);
   return {x:left,y:top,width:Math.min(arena.width,x+size)-left,height:Math.min(arena.height,y+size)-top};
 }
-export function hotspotBounds(spot:Hotspot, progress = 1):Rect {
+export function hotspotBounds(spot:Pick<Hotspot,'x'|'y'|'radius'>, progress = 1):Rect {
   const half = spot.radius * progress;
   return {x:spot.x-half,y:spot.y-half,width:2*half,height:2*half};
 }
@@ -123,7 +124,7 @@ export function validateRoom(value: unknown): RoomDefinition {
     throw new Error('Trace start overlaps an obstacle');
   }
   if (mode === 'survival' && v.hotspots !== undefined) {
-    if (!Array.isArray(v.hotspots) || v.hotspots.length > 100) throw new Error('Use at most 100 hotspots.');
+    if (!Array.isArray(v.hotspots) || v.hotspots.length > maxHotspots) throw new Error(`Use at most ${maxHotspots} hotspots.`);
     const hotspotIds = new Set<string>();
     for (const spot of v.hotspots) {
       if (!spot || typeof spot.id !== 'string' || !spot.id || hotspotIds.has(spot.id)) throw new Error('Hotspots need unique IDs.');

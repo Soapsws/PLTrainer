@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { defaultTraceDifficulty, maxTraceVertices, modeFor, traceDifficulties, type Hotspot, type Point, type RoomDefinition, type TraceDifficulty } from '../domain/model.ts';
+import { defaultTraceDifficulty, maxHotspots, maxTraceVertices, modeFor, traceDifficulties, type Hotspot, type Point, type RoomDefinition, type TraceDifficulty } from '../domain/model.ts';
+import { hotspotAt } from './map-clipboard.ts';
 import { moveTraceCorner, pointInArena, snapTracePoint } from './trace-path.ts';
 import type { EditorOverlay } from '../rendering/modes.ts';
 
@@ -84,7 +85,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
       return 'move';
     }
     if (mode === 'survival' && tool === 'hotspot') {
-      if (kind === 'down' && hotspots.length < 100) {
+      if (kind === 'down' && hotspots.length < maxHotspots) {
         const spot:Hotspot = {
           ...pointInArena(point,room.arena),id:crypto.randomUUID(),
           radius:2,start:3,warning:2,active:1.5,repeat:7,
@@ -114,14 +115,14 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
         });
         return active.resize ? 'nwse-resize' : 'move';
       }
-      const handleHit = hotspots.find(item=>Math.hypot(point.x-item.x-item.radius,point.y-item.y-item.radius)<=9*worldPerPixel);
-      const spot = handleHit ?? hotspots.find(item=>Math.hypot(point.x-item.x,point.y-item.y)<=8*worldPerPixel);
-      if (spot && kind !== 'up') {
+      const hit = hotspotAt(room,point,worldPerPixel);
+      if (hit && kind !== 'up') {
+        const {spot,resize} = hit;
         if (kind === 'down') {
           setHotspotId(spot.id);
-          hotspotDrag.current = {spot,origin:point,resize:Boolean(handleHit)};
+          hotspotDrag.current = {spot,origin:point,resize};
         }
-        return handleHit ? 'nwse-resize' : 'move';
+        return resize ? 'nwse-resize' : 'move';
       }
     }
     return undefined;
@@ -164,8 +165,8 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
     {tool==='draw' && preview && <button type="button" onClick={addVertex}>Add vertex</button>}
   </> : mode === 'survival' ? <>
     <h3>Hotspots</h3>
-    {hotspots.length>0 && <p className="note">Drag a hotspot by its center, or drag its lower-right handle to resize it.</p>}
-    <button type="button" aria-pressed={tool==='hotspot'} disabled={hotspots.length >= 100} onClick={()=>chooseTool(tool==='hotspot'?null:'hotspot')}>
+    {hotspots.length>0 && <p className="note">Click a hotspot to select it. Drag to move it, or drag its lower-right handle to resize it.</p>}
+    <button type="button" aria-pressed={tool==='hotspot'} disabled={hotspots.length >= maxHotspots} onClick={()=>chooseTool(tool==='hotspot'?null:'hotspot')}>
       {tool==='hotspot' ? 'Cancel placement' : 'Place hotspot'}
     </button>
     {tool==='hotspot' && <p className="note">Click the map to place the hotspot.</p>}
@@ -187,7 +188,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
     </>}
   </> : null;
 
-  return {pointer,overlay,controls,reset:()=>{
+  return {pointer,overlay,controls,selectHotspot:setHotspotId,reset:()=>{
     chooseTool(null);
     setHotspotId('');
   }};

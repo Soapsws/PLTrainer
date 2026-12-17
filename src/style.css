@@ -109,8 +109,8 @@ h4 { font-size: 13px; }
 .map-panel { min-height: 0; display: flex; flex-direction: column; }
 .map-panel .world { flex: 1; min-height: 0; }
 .map-caption { padding: 6px 0; color: var(--muted); font-size: 12px; }
-.wall-menu { position: fixed; z-index: 4; width: 124px; padding: 3px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 4px 12px #0006; }
-.wall-menu button { width: 100%; text-align: left; white-space: nowrap; }
+.component-menu { position: fixed; z-index: 4; width: 124px; padding: 3px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 4px 12px #0006; }
+.component-menu button { width: 100%; text-align: left; white-space: nowrap; }
 .inspector { overflow: auto; border-inline-start: 1px solid var(--border); padding: 0 0 12px 12px; }
 .inspector h3 { margin: 18px 0 7px; }
 .tabs { display: flex; gap: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
@@ -142,7 +142,8 @@ textarea { background: var(--panel); }
 .game-overlay {
   position: absolute;
   inset-block-start: 8px;
-  inset-inline-end: 8px;
+  inset-inline: 0;
+  margin-inline: auto;
   inline-size: max-content;
   max-inline-size: calc(100% - 16px);
   max-block-size: calc(100% - 16px);
@@ -152,9 +153,11 @@ textarea { background: var(--panel); }
   pointer-events: none;
 }
 .game-overlay-expanded { inline-size: 540px; padding: 14px 16px; }
-.game .game-hud { flex-direction: column; align-items: stretch; gap: 8px; }
-.game-hud .actions { gap: 4px; }
+.game .game-hud { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+.game-overlay-expanded .game-hud { flex-direction: column; align-items: stretch; }
+.game-overlay .actions.compact { gap: 4px; }
 .game-status { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding-inline: 4px; }
+.game-status > div { display: flex; align-items: baseline; gap: 6px; }
 .game-status dt { color: var(--muted); font-size: 13px; }
 .game-status dd { margin: 0; white-space: nowrap; font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .game-status small { color: var(--muted); font-size: 14px; font-weight: 400; }
@@ -176,11 +179,10 @@ textarea { background: var(--panel); }
 .game-countdown strong { font-size: 25px; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .outcome {
   margin-top: 10px;
-  padding: 10px 4px 0;
-  border-top: 1px solid #ffffff24;
+  padding-inline: 4px;
 }
 .outcome p { color: var(--muted); margin: 3px 0 0; overflow-wrap: anywhere; }
-.outcome .actions { margin-top: 10px; }
+.outcome :is(h2,p) + .actions { margin-top: 10px; }
 .trace-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
 .trace-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .trace-legend i { width: 18px; border-top: 2px solid; }

@@ -1,11 +1,11 @@
-import { clientCoordinatesPerWorldUnit } from './world-units.ts';
+import { clientCoordinatesPerWorldUnit, referenceServerCoordinatesPerWorldUnit } from './world-units.ts';
 
 /** Dalrae1/Powerline.io, commit 166621ad6b08d1ab68f2be041b0fdaae1e4ae3ff.
- * Server constants are converted to grid intervals and seconds at the boundary.
+ * Server constants are converted to trainer world units and seconds at the boundary.
  */
 export const dalraeUnits = {
-  serverUnitsPerGridInterval: 5,
-  clientUnitsPerGridInterval: clientCoordinatesPerWorldUnit,
+  serverUnitsPerWorldUnit: referenceServerCoordinatesPerWorldUnit,
+  clientUnitsPerWorldUnit: clientCoordinatesPerWorldUnit,
   updateSeconds: 0.1,
   movementMultiplierPerUpdate: 3,
   baseSpeedCoefficient: 0.25,
@@ -26,8 +26,8 @@ export const dalraeUnits = {
   zoomLengthSpanServerUnits: 100,
 } as const;
 
-const toWorld = (serverUnits: number) => serverUnits / dalraeUnits.serverUnitsPerGridInterval;
-const speedScale = dalraeUnits.movementMultiplierPerUpdate / (dalraeUnits.serverUnitsPerGridInterval * dalraeUnits.updateSeconds);
+const toWorld = (serverUnits: number) => serverUnits / dalraeUnits.serverUnitsPerWorldUnit;
+const speedScale = dalraeUnits.movementMultiplierPerUpdate / (dalraeUnits.serverUnitsPerWorldUnit * dalraeUnits.updateSeconds);
 const speedPerPoint = speedScale / 1000;
 const baseSpeed = dalraeUnits.baseSpeedCoefficient * speedScale;
 
@@ -52,7 +52,7 @@ export function referenceLengthForScore(score: number): number {
 }
 
 export function referenceRubIncrement(distance: number): number {
-  const serverDistance = distance * dalraeUnits.serverUnitsPerGridInterval;
+  const serverDistance = distance * dalraeUnits.serverUnitsPerWorldUnit;
   if (serverDistance >= dalraeUnits.rubRadiusServerUnits) return 0;
   return dalraeUnits.rubIncrement * (5 - Math.max(serverDistance, 1)) / 4;
 }
@@ -73,12 +73,12 @@ export function referenceSpeedAfterTick(speed: number, rubDistance: number | nul
 }
 
 export function referenceThickness(length: number): number {
-  const lengthClient = (length - dalraeWorldCandidates.defaultLength) * dalraeUnits.clientUnitsPerGridInterval;
-  return Math.min(8, 2.5 + lengthClient / 1000) / dalraeUnits.clientUnitsPerGridInterval;
+  const lengthClient = (length - dalraeWorldCandidates.defaultLength) * dalraeUnits.clientUnitsPerWorldUnit;
+  return Math.min(8, 2.5 + lengthClient / 1000) / dalraeUnits.clientUnitsPerWorldUnit;
 }
 
 export function referenceZoom(length: number, viewport: {width: number; height: number}): number {
   const progress = Math.max(0, Math.min(1, (length - dalraeWorldCandidates.defaultLength) / dalraeWorldCandidates.zoomLengthSpan));
   const zoom = dalraeUnits.defaultZoom + (dalraeUnits.minimumZoom - dalraeUnits.defaultZoom) * progress;
-  return dalraeUnits.clientUnitsPerGridInterval * zoom * 0.92 * Math.max(viewport.height / 850, viewport.width / 1500);
+  return dalraeUnits.clientUnitsPerWorldUnit * zoom * 0.92 * Math.max(viewport.height / 850, viewport.width / 1500);
 }

@@ -1,14 +1,15 @@
 let startupError='';
 import React,{useEffect,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
-import{calibratedProfileId,cloneRoom,defaultConfig,physicsProfileIds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxStartingScore,newRoom,roomJSON,switchRoomMode,validateConfig,validateRoom,type Direction,type GameMode,type Obstacle,type PhysicsProfileId,type Point,type Rect,type RoomDefinition,type RunConfig,type StoredRoom}from'./domain/model.ts';
+import{calibratedProfileId,cloneRoom,defaultConfig,hotspotBounds,physicsProfileIds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxStartingScore,newRoom,roomJSON,switchRoomMode,validateConfig,validateRoom,type Direction,type GameMode,type Obstacle,type PhysicsProfileId,type Point,type Rect,type RoomDefinition,type RunConfig,type StoredRoom}from'./domain/model.ts';
 import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{physicsProfileNames}from'./physics/profile.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
 import { defaultColors, loadColors, saveColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
-import {isEmptyPastePoint,wallPasteAt,type WallCopy} from './editor/wall-paste.ts';
+import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,type WallCopy} from './editor/map-clipboard.ts';
 import {traceReviewColors,type EditorOverlay} from './rendering/modes.ts';
 import {liveTraceAccuracy,traceAccuracy} from './simulation/modes.ts';
 import {bestAfterRun,sameCourse} from './rooms/personal-best.ts';
+import {formatArenaDimensions} from './physics/world-units.ts';
 const button = (label:string, fn:()=>void, cls='', shortcut?:string) =>
   <button type="button" className={cls} aria-keyshortcuts={shortcut} onClick={fn}>
     {label}{shortcut && <> <em>({shortcut})</em></>}
@@ -368,48 +369,67 @@ function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
 }
 
 type StartTraceRecording = (draft:RoomDefinition, apply:(points:Point[])=>void)=>void;
-type WallMenu = {client:Point} & ({kind:'copy';wall:Obstacle} | {kind:'paste';point:Point});
+type MapClipboardItem = {kind:'wall';data:WallCopy} | {kind:'hotspot';data:HotspotCopy};
+type ComponentMenu = {client:Point} & ({kind:'copy';item:MapClipboardItem} | {kind:'paste';point:Point});
 
 function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   stored:StoredRoom;colors:Colors;onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
 }){const[draft,setDraft]=useState(()=>cloneRoom(stored.definition)),[sel,setSel]=useState<string|null>(null),[mode,setMode]=useState<'visual'|'json'>('visual'),[json,setJson]=useState(roomJSON(stored.definition)),[error,setError]=useState(''),drag=useRef<EditorDrag|null>(null);const change=(f:(r:RoomDefinition)=>void)=>setDraft(prev=>{const next=cloneRoom(prev);f(next);return next});const selected=draft.obstacles.find(o=>o.id===sel);const setNum=(scope:'arena'|'spawn'|'goal'|'obstacle',key:string,n:number)=>change(r=>{const obj:any=scope==='obstacle'?r.obstacles.find(o=>o.id===sel):(r as any)[scope];if(obj)obj[key]=n});const tools = useModeTools(draft,change,mode==='visual');
   const gameMode = modeFor(draft);
-  const [copiedWall,setCopiedWall] = useState<WallCopy|null>(null);
-  const [wallMenu,setWallMenu] = useState<WallMenu|null>(null);
-  const wallMenuRef = useRef<HTMLDivElement>(null);
-  const pastePreview = copiedWall && wallMenu?.kind==='paste' ? wallPasteAt(draft,copiedWall,wallMenu.point) : null;
+  const [copiedItem,setCopiedItem] = useState<MapClipboardItem|null>(null);
+  const [componentMenu,setComponentMenu] = useState<ComponentMenu|null>(null);
+  const componentMenuRef = useRef<HTMLDivElement>(null);
+  const pastePoint = componentMenu?.kind==='paste' ? componentMenu.point : null;
+  const wallPlacement = pastePoint && copiedItem?.kind==='wall' ? wallPasteAt(draft,copiedItem.data,pastePoint) : null;
+  const hotspotPlacement = pastePoint && copiedItem?.kind==='hotspot' ? hotspotPasteAt(draft,copiedItem.data,pastePoint) : null;
+  const pastePreview = hotspotPlacement ? hotspotBounds(hotspotPlacement) : wallPlacement;
   const wallAt = (point:Point) => [...draft.obstacles].reverse().find(wall=>containsPoint(wall,point));
-  const openWallMenu = (point:Point, worldPerPixel:number, client:Point) => {
+  const openComponentMenu = (point:Point, worldPerPixel:number, client:Point) => {
+    const hotspotHit = hotspotAt(draft,point,worldPerPixel);
+    if (hotspotHit) {
+      const {id,radius,start,warning,active,repeat} = hotspotHit.spot;
+      setSel(null);
+      tools.selectHotspot(id);
+      setComponentMenu({kind:'copy',item:{kind:'hotspot',data:{radius,start,warning,active,repeat}},client});
+      return;
+    }
     const wall = selected && wallHandleAt(selected,point,worldPerPixel) ? selected : wallAt(point);
     if (wall) {
       setSel(wall.id);
-      setWallMenu({kind:'copy',wall,client});
-    } else if (copiedWall && isEmptyPastePoint(draft,point,worldPerPixel)) {
+      tools.selectHotspot('');
+      const {width,height,boostable} = wall;
+      setComponentMenu({kind:'copy',item:{kind:'wall',data:{width,height,boostable}},client});
+    } else if (copiedItem && (copiedItem.kind==='wall' || gameMode==='survival') && isEmptyPastePoint(draft,point,worldPerPixel)) {
       setSel(null);
-      setWallMenu({kind:'paste',point,client});
-    } else setWallMenu(null);
+      tools.selectHotspot('');
+      setComponentMenu({kind:'paste',point,client});
+    } else setComponentMenu(null);
   };
-  const copyWall = () => {
-    if (wallMenu?.kind!=='copy') return;
-    const {width,height,boostable} = wallMenu.wall;
-    setCopiedWall({width,height,boostable});
-    setWallMenu(null);
+  const copyComponent = () => {
+    if (componentMenu?.kind!=='copy') return;
+    setCopiedItem(componentMenu.item);
+    setComponentMenu(null);
   };
-  const pasteWall = () => {
-    if (!pastePreview) return;
+  const pasteComponent = () => {
+    if (!wallPlacement && !hotspotPlacement) return;
     const id = crypto.randomUUID();
-    change(room=>{room.obstacles.push({...pastePreview,id})});
-    setSel(id);
-    setWallMenu(null);
+    if (wallPlacement) {
+      change(room=>{room.obstacles.push({...wallPlacement,id})});
+      setSel(id);
+    } else if (hotspotPlacement) {
+      change(room=>{(room.hotspots ??= []).push({...hotspotPlacement,id})});
+      tools.selectHotspot(id);
+    }
+    setComponentMenu(null);
   };
   useEffect(()=>{
-    if (!wallMenu) return;
-    wallMenuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll:true});
+    if (!componentMenu) return;
+    componentMenuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll:true});
     const closeOutside = (event:Event) => {
-      if (event.target instanceof Node && !wallMenuRef.current?.contains(event.target)) setWallMenu(null);
+      if (event.target instanceof Node && !componentMenuRef.current?.contains(event.target)) setComponentMenu(null);
     };
     const escape = (event:KeyboardEvent) => {
-      if (event.key==='Escape') setWallMenu(null);
+      if (event.key==='Escape') setComponentMenu(null);
     };
     window.addEventListener('pointerdown',closeOutside,true);
     window.addEventListener('wheel',closeOutside,true);
@@ -419,7 +439,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
       window.removeEventListener('wheel',closeOutside,true);
       window.removeEventListener('keydown',escape);
     };
-  },[wallMenu]);
+  },[componentMenu]);
   const draftJSON = roomJSON(draft);
   const unappliedJSON = mode==='json' && json!==draftJSON;
   const hasUnsavedChanges = unappliedJSON || draftJSON!==roomJSON(stored.definition);
@@ -436,7 +456,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   const beginJSON = () => {
     if (mode==='json') return;
     tools.reset();
-    setWallMenu(null);
+    setComponentMenu(null);
     setJson(draftJSON);
     setMode('json');
     setError('');
@@ -466,7 +486,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   };
   const confirmModeChange = () => {
     if (!pendingMode) return;
-    setWallMenu(null);
+    setComponentMenu(null);
     if (pendingMode.definition) applyDefinition(pendingMode.definition);
     else {
       tools.reset();
@@ -477,7 +497,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     setPendingMode(null);
   };
   const onPointer = (point: Point, kind: 'down' | 'move' | 'up', worldPerPixel: number) => {
-    const toolCursor = tools.pointer(point,kind,worldPerPixel);
+    const toolCursor = drag.current ? undefined : tools.pointer(point,kind,worldPerPixel);
     if (toolCursor !== undefined) {
       if (kind==='down') setSel(null);
       return toolCursor;
@@ -490,6 +510,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
 
     const edge = selected && wallHandleAt(selected, point, worldPerPixel);
     if (kind === 'down') {
+      tools.selectHotspot('');
       const start = point;
       if (edge && selected) {
         drag.current = {kind:'wall-edge', edge, start, original:{...selected}};
@@ -580,20 +601,21 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     <div className="editor-main">
       <section className="map-panel">
         <CanvasView room={draft} colors={colors} selected={sel} allowNavigation
-          editorOverlay={{...tools.overlay,wallPaste:pastePreview}}
+          editorOverlay={{...tools.overlay,pastePreview}}
           onPointer={mode==='visual' ? onPointer : undefined}
-          onMapClick={mode==='visual' ? openWallMenu : undefined}/>
+          onMapClick={mode==='visual' ? openComponentMenu : undefined}/>
         <div className="map-caption">
-          <span aria-live="polite">{mode==='visual' && copiedWall ? 'Wall copied. Click empty space to place a copy.' :
+          <span aria-live="polite">{mode==='visual' && copiedItem && (copiedItem.kind==='wall' || gameMode==='survival') ?
+            `Copied ${copiedItem.kind}. Click empty space to place a copy.` :
             'Scroll to zoom · drag empty space to pan'}</span>
         </div>
       </section>
-      {mode==='visual' && wallMenu && <div className="wall-menu" ref={wallMenuRef} role="group" aria-label="Wall actions"
-        style={{left:`clamp(4px, ${wallMenu.client.x+5}px, calc(100vw - 132px))`,
-          top:`clamp(4px, ${wallMenu.client.y+5}px, calc(100vh - 50px))`}}>
-        {wallMenu.kind==='copy' ? button('Copy wall',copyWall) :
-          <button type="button" disabled={!pastePreview} onClick={pasteWall}
-            title={pastePreview ? undefined : 'The copied wall cannot be placed here.'}>Paste wall</button>}
+      {mode==='visual' && componentMenu && <div className="component-menu" ref={componentMenuRef} role="group" aria-label="Map component actions"
+        style={{left:`clamp(4px, ${componentMenu.client.x+5}px, calc(100vw - 132px))`,
+          top:`clamp(4px, ${componentMenu.client.y+5}px, calc(100vh - 50px))`}}>
+        {componentMenu.kind==='copy' ? button(`Copy ${componentMenu.item.kind}`,copyComponent) :
+          <button type="button" disabled={!pastePreview} onClick={pasteComponent}
+            title={pastePreview ? undefined : `The copied ${copiedItem?.kind} cannot be placed here.`}>Paste {copiedItem?.kind}</button>}
       </div>}
       <aside className="inspector">
         <div className="tabs">{button('Visual',beginVisual,mode==='visual'?'active':'')}{button('JSON',beginJSON,mode==='json'?'active':'')}</div>
@@ -615,10 +637,11 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
             const selectedMode = e.currentTarget.value as GameMode;
             if (selectedMode !== gameMode) setPendingMode({mode:selectedMode});
           }}>{gameModes.map(value=><option key={value} value={value}>{gameModeNames[value]}</option>)}</select></label>
+          <p className="note">Map positions and dimensions use world units.</p>
           {tools.controls}
           {gameMode==='tracer' && button('Play to Create Trace',()=>{
             tools.reset();
-            setWallMenu(null);
+            setComponentMenu(null);
             onRecordTrace(draft,points=>change(room=>{room.trace=points}));
           })}
           <h3>Arena</h3>
@@ -640,7 +663,8 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
           {button('Add wall',()=>{
             const id=crypto.randomUUID();
             change(r=>r.obstacles.push({id,x:Math.max(1,r.arena.width/2-1),y:Math.max(1,r.arena.height/2-2),width:2,height:4,boostable:true}));
-            setWallMenu(null);
+            setComponentMenu(null);
+            tools.selectHotspot('');
             setSel(id);
           },'primary')}
           {selected&&<div className="selected">
@@ -683,14 +707,14 @@ function Diagnostics({run,metrics,open,onClose}:{
     </div>
     <dl>
       <dt>Physics profile</dt><dd>{profileName}</dd>
-      <dt>Speed</dt><dd>{run.speed.toFixed(2)} units/s</dd>
+      <dt>Speed</dt><dd>{run.speed.toFixed(2)} world units/s</dd>
       {run.rubbing && <>
         <dt>Rubbing charge</dt><dd>{run.rubbing.charge.toFixed(3)}</dd>
-        <dt>Rubbing target speed</dt><dd>{run.rubbing.targetSpeed.toFixed(2)} units/s</dd>
-        {run.bodyState.foodSpeed>0 && <><dt>Food speed (provisional)</dt><dd>+{run.bodyState.foodSpeed.toFixed(2)} units/s</dd></>}
+        <dt>Rubbing target speed</dt><dd>{run.rubbing.targetSpeed.toFixed(2)} world units/s</dd>
+        {run.bodyState.foodSpeed>0 && <><dt>Food speed (provisional)</dt><dd>+{run.bodyState.foodSpeed.toFixed(2)} world units/s</dd></>}
       </>}
       <dt>Boosting</dt><dd>{boost}</dd>
-      <dt>Eligible surface distance</dt><dd>{surface ? `${surface.distance.toFixed(3)} units` : '—'}</dd>
+      <dt>Eligible surface distance</dt><dd>{surface ? `${surface.distance.toFixed(3)} world units` : '—'}</dd>
       <dt>FPS</dt><dd>{metrics.fps === null ? '—' : Math.round(metrics.fps)}</dd>
       <dt title="From the browser key event to the first canvas draw showing the turn.">Keypress to turn</dt>
       <dd>{formatDelay(delays.at(-1))}</dd>
@@ -716,8 +740,8 @@ function personalBestSummary(map:StoredRoom, physics = map.local.config.physicsP
 function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'settings'|'import'|'appearance'|'json'|'delete'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[colors,setColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const chosenBest = chosen && personalBestSummary(chosen);
+const arenaDimensions = chosen && formatArenaDimensions(chosen.definition.arena);
 const run = recording?.run ?? gameRun;
-const runBest = chosen && gameRun && gameRun.result ? personalBestSummary(chosen,gameRun.config.physicsProfile ?? calibratedProfileId) : null;
 const hudAccuracy = run?.trace ? (run.result ? traceAccuracy(run.trace) : liveTraceAccuracy(run.trace)) : null;
 const playing = screen==='game' || recording!==null;
 const [countdownRemaining,setCountdownRemaining] = useState(0);
@@ -907,11 +931,6 @@ useEffect(()=>{
       if (!e.repeat) setDisplayMode(nextDisplayMode);
       return;
     }
-    if (e.code==='KeyC' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();
-      if (!e.repeat) setModal('appearance');
-      return;
-    }
     if (e.code==='KeyI' && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       if (!e.repeat) setDiagnosticsOpen(open=>!open);
@@ -924,15 +943,21 @@ useEffect(()=>{
       if (!e.repeat && elapsed >= 0) queueDirection(run,map[e.code],elapsed);
       return;
     }
-    if (recording) return;
-    if (e.code==='KeyO') {
+    if (!run.result || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (e.code==='KeyC') {
       e.preventDefault();
-      setScreen('home');
+      setModal('appearance');
       return;
     }
-    if (run.result) {
-      if (e.code==='Enter') { e.preventDefault(); start(); }
-      else if (e.code==='KeyE') { e.preventDefault(); openEditor(); }
+    if (recording) return;
+    switch (e.code) {
+      case 'Enter':
+        if (!target.closest('button')) { e.preventDefault(); start(); }
+        break;
+      case 'KeyE': e.preventDefault(); openEditor(); break;
+      case 'KeyM': e.preventDefault(); setScreen('home'); break;
+      case 'KeyP': e.preventDefault(); setModal('settings'); break;
+      case 'KeyR': e.preventDefault(); resetRunViewRef.current?.(); break;
     }
   };
   window.addEventListener('keydown',key);
@@ -1013,7 +1038,9 @@ return <>
           <h1>{chosen.definition.name}</h1>
           <dl className="map-details">
             <div><dt>Gamemode</dt><dd>{gameModeNames[modeFor(chosen.definition)]}</dd></div>
-            <div><dt>Arena size</dt><dd>{chosen.definition.arena.width} × {chosen.definition.arena.height} units</dd></div>
+            {arenaDimensions && <div><dt>Arena size</dt>
+              <dd>{arenaDimensions} world units</dd>
+            </div>}
             <div><dt>Physics</dt><dd>{physicsProfileNames[chosen.local.config.physicsProfile ?? calibratedProfileId]}</dd></div>
             {chosenBest && <div><dt>{chosenBest.label}</dt><dd>{chosenBest.value==='—' ? 'No runs yet' : chosenBest.value}</dd></div>}
           </dl>
@@ -1041,24 +1068,25 @@ return <>
     <aside className={`game-overlay${run.result ? ' game-overlay-expanded' : ''}`} aria-label="Run controls">
       <header className="game-hud">
         <dl className="game-status">
-          <div><dt>Length</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>
+          <div><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>
           {!recording && (run.mode==='survival' || run.result) &&
-            <div><dt>Time</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
-          {run.trace && <div><dt>Accuracy</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
+            <div><dt>Time:</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
+          {run.trace && <div><dt>Accuracy:</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
         </dl>
         {countdownRemaining>0 && !run.result && <div className="game-countdown" role="status">
           <span>Starting in</span> <strong>{countdownRemaining}</strong>
         </div>}
         <div className="actions compact">
           {button(displayModeLabels[nextDisplayMode(displayMode)],()=>setDisplayMode(nextDisplayMode),'','T')}
-          {button('Colors',()=>setModal('appearance'),'','C')}
           <button type="button" aria-keyshortcuts="I" aria-expanded={diagnosticsOpen} aria-controls="game-diagnostics"
             onClick={()=>setDiagnosticsOpen(open=>!open)}>Diagnostics <em>(I)</em></button>
-          {recording ? !run.result && <>
+          {run.result && button('Colors',()=>setModal('appearance'),'','C')}
+          {!recording && run.result && button('Maps',()=>setScreen('home'),'','M')}
+          {recording && !run.result && <>
             <button type="button" className="primary" aria-keyshortcuts="Space" disabled={countdownRemaining>0}
               onClick={()=>finishRecording()}>Finish trace <em>(Space)</em></button>
             {button('Exit',closeRecording)}
-          </> : button('Maps',()=>setScreen('home'),'','O')}
+          </>}
         </div>
       </header>
       {recording && run.result && <section className="outcome">
@@ -1074,17 +1102,16 @@ return <>
         </div>
       </section>}
       {!recording && run.result && <section className="outcome">
-        <h2>{run.result.kind==='completed' ? 'Completed' : 'Run ended'}</h2>
+        {run.result.kind==='completed' && <h2>Completed</h2>}
         {run.trace && <p className="trace-legend">
           <span><i aria-hidden="true" style={{borderColor:traceReviewColors.target,borderTopStyle:'dashed'}}/>Target path</span>
           <span><i aria-hidden="true" style={{borderColor:traceReviewColors.traveled}}/>Your path</span>
         </p>}
-        {chosen && runBest && sameCourse(chosen.definition,run.room) && <p>{runBest.label} · {runBest.value} <small>({runBest.profile})</small></p>}
-        <div className="actions">
+        <div className="actions compact">
           {button('Respawn',()=>start(),'primary','Enter')}
-          {button('Reset view',()=>resetRunViewRef.current?.())}
+          {button('Reset view',()=>resetRunViewRef.current?.(),'','R')}
           {button('Edit map',()=>openEditor(),'','E')}
-          {button('Configure player',()=>setModal('settings'))}
+          {button('Player settings',()=>setModal('settings'),'','P')}
         </div>
       </section>}
       <Diagnostics run={run} metrics={frameDiagnostics.current} open={diagnosticsOpen}

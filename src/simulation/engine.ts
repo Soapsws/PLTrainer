@@ -3,7 +3,7 @@ import {physicsProfileFor, type BoostSource, type Hit, type PhysicsProfile} from
 import type {RubbingState} from '../physics/calibrated-rubbing.ts';
 import {segmentRectFraction} from '../physics/geometry.ts';
 import {createBodyState, updateFoodTick} from './body-state.ts';
-import { hotspotContact, hotspotPhase, matchTraceMovement, recordTracePoint, startTrace, type TraceRun } from './modes.ts';
+import { hotspotContact, hotspotPhase, sampleTrace, recordTracePoint, startTrace, type TraceRun } from './modes.ts';
 export type RunResult = { kind:'death'|'completed'; elapsed:number; position:Point; detail:string };
 export type DirectionEvent = {time:number;arrivalTime:number;direction:Direction;order:number};
 type PredictedTurn = { direction: Direction; distance: number; inputAt: number };
@@ -170,7 +170,7 @@ function step(s:SimulationState,dt:number,turnDistance:number){
   s.bodyState.visualLength = p.growth.lengthAfterTravel(s.bodyState,distance*f);
   if (tailMoved) trim(s.body,s.bodyState.visualLength);
   s.time+=dt*f;
-  if (s.trace) matchTraceMovement(s.trace,from,s.head);
+  if (s.trace) sampleTrace(s.trace,from,s.head,s.distanceTravelled,distance*f);
   s.distanceTravelled+=distance*f;
   s.speed=hit?speedAfter(dt*f):proposedSpeed;
   s.activeBoost=hit?null:findBoostSurface(s);

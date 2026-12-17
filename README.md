@@ -16,12 +16,14 @@ A fresh library includes seven starter maps. **Tracer switchbacks** and **Surviv
 
 Every map has a **Countdown** field in seconds in the editor. The default is 0. The run timer, movement, and Survival hotspot timing start when the countdown finishes. During play, the arena fills the browser viewport, with the HUD and results on translucent overlays.
 
+The map preview, editor, JSON, and simulation use trainer world units. One editor grid interval equals one world unit. The decorative floor dots repeat every 0.416 world units, and screen pixels per world unit vary with zoom and viewport. Diagnostics reports distances in world units and speeds in world units per second. The Length readout is in score points.
+
 Personal bests are saved per map and physics profile in the browser and shown in the Maps list, preview, and end-run panel. Survival tracks longest time, Tracer tracks highest path accuracy on ended attempts, and Navigation is verified when you reach the goal. Freestyle has no personal best. Saving changes to the course resets its record. Renaming a map or changing its countdown keeps the record.
 
 ## Gamemodes
 
 - **Freestyle** is the default for new maps. Practice until you collide. Older maps with a goal open as **Navigation** and finish when the head reaches that goal.
-- **Tracer** starts at the first point of an ordered cardinal path. In the editor, choose **Draw trace**, click the start, drag to aim, and press **Space** to commit each vertex. Use **Move corners** to reshape the path. The visible goal box begins at the final vertex, and the run ends when your head enters it or collides. The score compares positions at equal distances along each path, ignores speed, and gives no credit for missing or extra distance. At a sampled position, one grid unit of error gives zero credit.
+- **Tracer** starts at the first point of an ordered cardinal path. In the editor, choose **Draw trace**, click the start, drag to aim, and press **Space** to commit each vertex. Use **Move corners** to reshape the path. The visible goal box begins at the final vertex, and the run ends when your head enters it or collides. Accuracy compares positions at equal distances along each path. Live accuracy covers the sampled portion, and final accuracy accounts for the full target and extra travel. The difficulty sets the full-credit distance. Beyond that distance, credit falls quadratically to zero at one world unit of error.
 - **Play to Create Trace** records your route from the editor’s shared spawn. Press **Space** to finish before colliding. **Confirm** replaces the target trace in the draft, **Retry** restarts recording, and **Exit** returns to the draft. Use **Save map** to keep the new trace.
 - **Survival** measures time until collision. Switching a map to Survival pre-places three square hotspots. Drag a center to move a hotspot or its lower-right handle to resize it. Use **Place hotspot** to add more. The inspector lets you set the first warning, warning duration, lethal duration, and optional repeat period. In play the warning expands to fill the square, then becomes lethal on head contact.
 

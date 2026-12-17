@@ -2,7 +2,7 @@ import { hotspotBounds, modeFor, traceEndpoint, type Point, type Rect, type Room
 import { hotspotPhase } from '../simulation/modes.ts';
 import type { SimulationState } from '../simulation/engine.ts';
 
-export type EditorOverlay = {tracePreview?:Point; traceHandles?:boolean; hotspotHandles?:boolean; hotspotId?:string; wallPaste?:Rect|null};
+export type EditorOverlay = {tracePreview?:Point; traceHandles?:boolean; hotspotHandles?:boolean; hotspotId?:string; pastePreview?:Rect|null};
 export const traceReviewColors = {target:'#adadff', traveled:'#ffd16f'};
 
 export function paintGoal(ctx:CanvasRenderingContext2D, goal:Rect, pixel:number) {
