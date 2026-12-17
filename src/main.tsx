@@ -191,6 +191,23 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
       onMapClick(point,worldPerPixel,client);
     })}/>;
 }
+function LibraryExportConfirm({onConfirm,onClose}:{
+  onConfirm:()=>void;
+  onClose:()=>void;
+}){
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(()=>{dialog.current?.showModal()},[]);
+  return <dialog ref={dialog} className="modal appearance" aria-labelledby="library-export-title"
+    aria-describedby="library-export-details" onCancel={event=>{event.preventDefault();onClose()}}>
+    <h2 id="library-export-title">Export all maps?</h2>
+    <p id="library-export-details">This backup includes every map in your library, along with personal bests, stars, and colors.</p>
+    <div className="actions">
+      <button type="button" autoFocus onClick={onClose}>Cancel</button>
+      {button('Export library',onConfirm,'primary')}
+    </div>
+  </dialog>;
+}
+
 function LibraryImport({onImport,onClose}:{
   onImport:(maps:StoredRoom[])=>boolean;
   onClose:()=>void;
@@ -800,7 +817,7 @@ function personalBestSummary(map:StoredRoom) {
   }
 }
 
-function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
+function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const mapColors = chosen?.local.colors;
 const colors = useMemo(()=>({...legacyColors,...mapColors}),[legacyColors,mapColors]);
@@ -1103,7 +1120,7 @@ return <>
         })}
       </ul>
       <div className="actions compact library-backup" role="group" aria-label="Library backup">
-        {button('Export library',()=>downloadJSON(exportLibrary(rooms,legacyColors),'pltrainer-library.json'),'side-brackets')}
+        {button('Export library',()=>setModal('library-export'),'side-brackets')}
         {button('Import library',()=>setModal('library-import'),'side-brackets')}
       </div>
     </aside>
@@ -1127,6 +1144,11 @@ return <>
       </> : <p className="empty">Create or import a map to begin.</p>}
     </main>
   </div>}
+  {modal==='library-export' && <LibraryExportConfirm onClose={()=>setModal(null)}
+    onConfirm={()=>{
+      downloadJSON(exportLibrary(rooms,legacyColors),'pltrainer-library.json');
+      setModal(null);
+    }}/>}
   {actionMap && (modal==='json' || modal==='delete') &&
     <MapDialog key={`${modal}:${actionMap.id}`} map={actionMap} kind={modal}
       onClose={closeMapDialog} onDelete={()=>deleteMap(actionMap)} onDownload={()=>download(actionMap)}/>}
