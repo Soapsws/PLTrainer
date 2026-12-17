@@ -128,6 +128,12 @@ export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Co
       ctx.lineWidth = 1/t.scale;
       ctx.stroke();
     }
+    if (!wall.boostable) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = Math.max(1.25*pixel,wall.height*.45);
+      ctx.setLineDash([6*pixel,5*pixel]);
+      ctx.stroke();
+    }
     if (editor && selected) {
       ctx.strokeStyle = '#fff6a5';
       ctx.lineWidth = pixel;
