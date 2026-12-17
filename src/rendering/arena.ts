@@ -129,13 +129,24 @@ export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Co
       ctx.stroke();
     }
     if (!wall.boostable) {
+      const dash = 14*pixel, gap = 13*pixel, glow = 5*pixel;
+      const core = Math.min(wall.height,Math.max(2*pixel,wall.height*.4));
+      const available = wall.width-core-2*glow;
+      const count = Math.max(0,Math.floor((available+gap)/(dash+gap)));
+      const start = (wall.width-count*(dash+gap)+gap)/2;
       ctx.save();
       ctx.strokeStyle = '#fff';
-      ctx.lineWidth = Math.max(2*pixel,wall.height*.4);
+      ctx.lineWidth = core;
       ctx.lineCap = 'round';
-      ctx.setLineDash([14*pixel,13*pixel]);
       ctx.shadowColor = '#65dfff';
-      ctx.shadowBlur = 5*pixel*t.scale;
+      ctx.shadowBlur = glow*t.scale;
+      const dx = (to.x-from.x)/wall.width, dy = (to.y-from.y)/wall.width;
+      ctx.beginPath();
+      for (let i=0; i<count; i++) {
+        const offset = start+i*(dash+gap);
+        ctx.moveTo(from.x+dx*offset,from.y+dy*offset);
+        ctx.lineTo(from.x+dx*(offset+dash),from.y+dy*(offset+dash));
+      }
       ctx.stroke();
       ctx.restore();
     }
