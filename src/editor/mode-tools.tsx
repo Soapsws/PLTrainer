@@ -142,6 +142,20 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
     hotspotId,
   };
 
+  const removeHotspot = () => {
+    if (!hotspot) return false;
+    change(draft=>{draft.hotspots=draft.hotspots?.filter(spot=>spot.id!==hotspot.id)});
+    setHotspotId('');
+    hotspotDrag.current = null;
+    return true;
+  };
+  const removeLastVertex = () => {
+    if (!trace.length) return false;
+    updatePreview();
+    change(draft=>{draft.trace?.pop()});
+    return true;
+  };
+
   const controls = mode === 'tracer' ? <>
     <h3>Target trace</h3>
     <label>Difficulty<select value={room.traceDifficulty ?? defaultTraceDifficulty} onChange={event=>{
@@ -155,10 +169,10 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
     <div className="actions compact">
       <button type="button" aria-pressed={tool==='draw'} onClick={()=>chooseTool(tool==='draw'?null:'draw')}>Draw trace</button>
       <button type="button" aria-pressed={tool==='move'} disabled={!trace.length} onClick={()=>chooseTool(tool==='move'?null:'move')}>Move corners</button>
-      {trace.length>0 && <button type="button" onClick={()=>{
-        updatePreview();
-        change(draft=>{draft.trace?.pop()});
-      }}>Remove last</button>}
+      {trace.length>0 && <button type="button" onClick={removeLastVertex}
+        aria-keyshortcuts={tool==='draw' ? 'Backspace' : undefined}>
+        Remove last{tool==='draw' && <> <em>(Backspace)</em></>}
+      </button>}
     </div>
     <p className="note">{tool==='move' ? 'Drag a trace vertex to adjust its connected segments.'
       : 'Click to place the start. Drag to aim, then press Space to add each vertex.'}</p>
@@ -181,14 +195,14 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
           <label key={key}>{label}<input type="number" step="any" value={hotspot[key] ?? ''}
             placeholder={key==='repeat' ? 'Once' : undefined} onChange={event=>changeHotspot(key,event.currentTarget.value)}/></label>)}
       </div>
-      <button type="button" onClick={()=>{
-        change(draft=>{draft.hotspots=draft.hotspots?.filter(spot=>spot.id!==hotspot.id)});
-        setHotspotId('');
-      }}>Remove hotspot</button>
+      <button type="button" aria-keyshortcuts="Backspace" onClick={removeHotspot}>
+        Remove hotspot <em>(Backspace)</em>
+      </button>
     </>}
   </> : null;
 
-  return {pointer,overlay,controls,selectHotspot:setHotspotId,reset:()=>{
+  return {pointer,overlay,controls,selectHotspot:setHotspotId,removeHotspot,
+    removeDrawingVertex:()=>tool==='draw' && removeLastVertex(),reset:()=>{
     chooseTool(null);
     setHotspotId('');
   }};

@@ -97,7 +97,7 @@ if (handlePixelSize) {
   ctx.textBaseline = 'middle';
   ctx.font = `${15 * pixel}px system-ui`;
   ctx.lineWidth = pixel;
-  for (const [rectangle,color] of [[selectedWall,'#fff6a5'],[goal,colors.endpoint]] as const) {
+  for (const [rectangle,color] of [[selectedWall,'#fff6a5'],[goal,appearance?.editor?.goalSelected ? '#fff6a5' : colors.endpoint]] as const) {
     if (!rectangle) continue;
     for (const {edge, center} of wallHandles(rectangle, pixel)) {
       const half = 9 * pixel;

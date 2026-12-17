@@ -513,6 +513,8 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   const [history,setHistory] = useState(()=>startHistory(stored.definition));
   const {draft,json:draftJSON} = history.present;
   const [sel,setSel] = useState<string|null>(null);
+  const [goalSelected,setGoalSelected] = useState(false);
+  const editorRef = useRef<HTMLDivElement>(null);
   const [mode,setMode] = useState<'visual'|'json'>('visual');
   const [json,setJson] = useState(draftJSON);
   const [error,setError] = useState('');
@@ -544,6 +546,11 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   const pastePreview = hotspotPlacement ? hotspotBounds(hotspotPlacement) : wallPlacement;
   const wallAt = (point:Point) => [...draft.obstacles].reverse().find(wall=>containsPoint(wall,point));
   const openComponentMenu = (point:Point, worldPerPixel:number, client:Point) => {
+    if (gameMode==='navigation' && goal && (containsPoint(goal,point) || wallHandleAt(goal,point,worldPerPixel))) {
+      setComponentMenu(null);
+      return;
+    }
+    setGoalSelected(false);
     const hotspotHit = hotspotAt(draft,point,worldPerPixel);
     if (hotspotHit) {
       const {id,radius,start,warning,active,repeat} = hotspotHit.spot;
@@ -645,6 +652,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   const confirmModeChange = () => {
     if (!pendingMode) return;
     setComponentMenu(null);
+    setGoalSelected(false);
     if (pendingMode.definition) applyDefinition(pendingMode.definition);
     else {
       tools.reset();
@@ -655,7 +663,10 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     setPendingMode(null);
   };
   const onPointer = (point: Point, kind: 'down' | 'move' | 'up', worldPerPixel: number) => {
-    if (kind==='down') gesture.current = Symbol();
+    if (kind==='down') {
+      gesture.current = Symbol();
+      setGoalSelected(false);
+    }
     const group = gesture.current;
     if (kind==='up') gesture.current = undefined;
     const toolCursor = drag.current ? undefined : tools.pointer(point,kind,worldPerPixel,group);
@@ -683,6 +694,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
         return 'move';
       }
       if (goal && (goalEdge || containsPoint(goal,point))) {
+        setGoalSelected(gameMode==='navigation');
         drag.current = goalEdge
           ? {kind:'goal-edge',edge:goalEdge,start,original:goal}
           : {kind:'goal-move',start,original:goal};
@@ -760,6 +772,35 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     if (active.kind === 'wall-edge' || active.kind === 'goal-edge') return wallResizeCursor(active.edge);
     return active.kind === 'wall-corner' ? 'nwse-resize' : 'move';
   };
+  const deleteWall = () => {
+    if (!selected) return false;
+    change(room=>{room.obstacles=room.obstacles.filter(wall=>wall.id!==selected.id)});
+    setSel(null);
+    setComponentMenu(null);
+    return true;
+  };
+  const removeGoal = () => {
+    change(room=>{room.goal=null});
+    setGoalSelected(false);
+  };
+  useEffect(()=>{
+    if (mode!=='visual' || pendingMode) return;
+    const onKey = (event:KeyboardEvent) => {
+      if (event.key!=='Backspace' || event.repeat || event.defaultPrevented ||
+          event.metaKey || event.ctrlKey || event.altKey || editorRef.current?.closest('[hidden]')) return;
+      if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (goalSelected && gameMode==='navigation' && goal) {
+        removeGoal();
+      } else if (!tools.removeHotspot() && !deleteWall() && !tools.removeDrawingVertex()) {
+        return;
+      }
+      event.preventDefault();
+      setComponentMenu(null);
+    };
+    window.addEventListener('keydown',onKey);
+    return ()=>window.removeEventListener('keydown',onKey);
+  });
+
   const save = () => {
     if (unappliedJSON) {
       setError('Apply the JSON edits to the draft before saving.');
@@ -779,6 +820,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     drag.current = null;
     gesture.current = undefined;
     setSel(null);
+    setGoalSelected(false);
     setComponentMenu(null);
     setError('');
     if (mode==='json') setJson(history.past.at(-1)!.json);
@@ -788,7 +830,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     if (hasUnsavedChanges && !window.confirm('Discard unsaved map edits?')) return;
     onCancel();
   };
-  return <div className="screen editor">
+  return <div className="screen editor" ref={editorRef}>
     <header>
       <h1>Edit {draft.name}</h1>
       <div className="actions">
@@ -802,7 +844,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     <div className="editor-main">
       <section className="map-panel">
         <CanvasView room={draft} colors={colors} selected={sel} allowNavigation
-          editorOverlay={{...tools.overlay,pastePreview}}
+          editorOverlay={{...tools.overlay,pastePreview,goalSelected}}
           onPointer={mode==='visual' ? onPointer : undefined}
           onMapClick={mode==='visual' ? openComponentMenu : undefined}/>
         <div className="map-caption">
@@ -873,7 +915,10 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
             <h3>{gameMode==='tracer' ? 'End box' : 'Goal'}</h3>
             {goal ? <>
               <RectFields value={goal} onChange={(k,n)=>change(r=>{r.goal={...goal,[k]:n}})}/>
-              {gameMode==='navigation' && button('Remove goal',()=>change(r=>{r.goal=null}))}
+              {gameMode==='navigation' && <button type="button" onClick={removeGoal}
+                aria-keyshortcuts={goalSelected ? 'Backspace' : undefined}>
+                Remove goal{goalSelected && <> <em>(Backspace)</em></>}
+              </button>}
               {gameMode==='tracer' && draft.goal && button('Follow trace end',()=>change(r=>{r.goal=null}))}
             </> : gameMode==='navigation' && button('Add goal',()=>change(r=>{
               r.goal=defaultNavigationGoal(r.arena);
@@ -886,12 +931,15 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
             setComponentMenu(null);
             tools.selectHotspot('');
             setSel(id);
+            setGoalSelected(false);
           },'primary')}
           {selected&&<div className="selected">
             <h4>Selected wall</h4>
             <RectFields value={selected} onChange={(k,n)=>setNum('obstacle',k,n)}/>
             <label className="check"><input type="checkbox" checked={selected.boostable} onChange={e=>change(r=>{r.obstacles.find(o=>o.id===sel)!.boostable=e.target.checked})}/> Boostable edges</label>
-            {button('Delete wall',()=>{change(r=>{r.obstacles=r.obstacles.filter(o=>o.id!==sel)});setSel(null)})}
+            <button type="button" aria-keyshortcuts="Backspace" onClick={deleteWall}>
+              Delete wall <em>(Backspace)</em>
+            </button>
           </div>}
         </>}
       </aside>

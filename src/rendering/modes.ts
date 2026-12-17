@@ -3,7 +3,7 @@ import { hotspotPhase } from '../simulation/modes.ts';
 import type { SimulationState } from '../simulation/engine.ts';
 import type { Colors } from './colors.ts';
 
-export type EditorOverlay = {tracePreview?:Point; traceHandles?:boolean; hotspotHandles?:boolean; hotspotId?:string; pastePreview?:Rect|null};
+export type EditorOverlay = {tracePreview?:Point; traceHandles?:boolean; hotspotHandles?:boolean; hotspotId?:string; pastePreview?:Rect|null; goalSelected?:boolean};
 
 export function paintGoal(ctx:CanvasRenderingContext2D, goal:Rect, pixel:number, color:string) {
   ctx.fillStyle = color+'2a';
