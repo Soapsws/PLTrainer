@@ -48,3 +48,9 @@ test('verification belongs to the course geometry and survives a rename or count
   assert.equal(sameCourse(map,validateRoom({...map,goal:{...map.goal!,x:8}})),false);
   assert.equal(sameCourse(map,validateRoom({...map,mode:'freestyle'})),false);
 });
+
+test('changing Tracer difficulty defines a new course for personal bests',()=>{
+  const legacy = {...room,mode:'tracer' as const,trace:[{x:5,y:14},{x:8,y:14}]};
+  assert.ok(sameCourse(legacy,validateRoom(legacy)));
+  assert.equal(sameCourse(legacy,validateRoom({...legacy,traceDifficulty:'hard'})),false);
+});

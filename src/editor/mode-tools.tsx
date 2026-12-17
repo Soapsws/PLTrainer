@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { maxTraceVertices, modeFor, type Hotspot, type Point, type RoomDefinition } from '../domain/model.ts';
+import { defaultTraceDifficulty, maxTraceVertices, modeFor, traceDifficulties, type Hotspot, type Point, type RoomDefinition, type TraceDifficulty } from '../domain/model.ts';
 import { moveTraceCorner, pointInArena, snapTracePoint } from './trace-path.ts';
 import type { EditorOverlay } from '../rendering/modes.ts';
 
@@ -143,6 +143,14 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
 
   const controls = mode === 'tracer' ? <>
     <h3>Target trace</h3>
+    <label>Difficulty<select value={room.traceDifficulty ?? defaultTraceDifficulty} onChange={event=>{
+      const difficulty = event.currentTarget.value as TraceDifficulty;
+      change(draft=>{draft.traceDifficulty=difficulty});
+    }}>
+      {traceDifficulties.map(difficulty=><option key={difficulty} value={difficulty}>
+        {difficulty[0].toUpperCase()+difficulty.slice(1)}
+      </option>)}
+    </select></label>
     <div className="actions compact">
       <button type="button" aria-pressed={tool==='draw'} onClick={()=>chooseTool(tool==='draw'?null:'draw')}>Draw trace</button>
       <button type="button" aria-pressed={tool==='move'} disabled={!trace.length} onClick={()=>chooseTool(tool==='move'?null:'move')}>Move corners</button>

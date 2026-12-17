@@ -1,7 +1,7 @@
 let startupError='';
 import React,{useEffect,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
-import{calibratedProfileId,cloneRoom,dalraeProfileId,defaultConfig,physicsProfileIds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxStartingScore,newRoom,roomJSON,switchRoomMode,validateConfig,validateRoom,type Direction,type GameMode,type Obstacle,type PhysicsProfileId,type Point,type Rect,type RoomDefinition,type RunConfig,type StoredRoom}from'./domain/model.ts';
-import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{defaultProfile,physicsProfileNames}from'./physics/profile.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
+import{calibratedProfileId,cloneRoom,defaultConfig,physicsProfileIds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxStartingScore,newRoom,roomJSON,switchRoomMode,validateConfig,validateRoom,type Direction,type GameMode,type Obstacle,type PhysicsProfileId,type Point,type Rect,type RoomDefinition,type RunConfig,type StoredRoom}from'./domain/model.ts';
+import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{physicsProfileNames}from'./physics/profile.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
 import { defaultColors, loadColors, saveColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
@@ -286,7 +286,7 @@ function Settings({config,onSave,onClose}:{
       <label>Additional latency <span>milliseconds</span><input type="number" min="0" max="1000" step="1"
         value={draft.latencyMs} onChange={e=>setDraft({...draft,latencyMs:Number(e.target.value)})}/></label>
       <label>Physics profile
-        <select value={draft.physicsProfile ?? dalraeProfileId}
+        <select value={draft.physicsProfile ?? calibratedProfileId}
           onChange={e=>setDraft({...draft,physicsProfile:e.target.value as PhysicsProfileId})}>
           {physicsProfileIds.map(id=><option key={id} value={id}>
             {physicsProfileNames[id]}{id===calibratedProfileId ? ' (recommended)' : ''}
@@ -543,7 +543,7 @@ function Diagnostics({run,metrics,open,onClose}:{
   const surfaceBoost = !run.result && run.time > 0 && run.activeBoost !== null;
   const foodBoost = !run.result && run.bodyState.foodBoostActive;
   const boost = surfaceBoost ? (foodBoost ? 'Surface + food combo' : 'Surface') : foodBoost ? 'Food combo' : 'Off';
-  const profileName = physicsProfileNames[run.config.physicsProfile ?? dalraeProfileId];
+  const profileName = physicsProfileNames[run.config.physicsProfile ?? calibratedProfileId];
   const delays = metrics.turnDelaysMs;
   const count = delays.length;
   const formatDelay = (delay?:number) => delay === undefined ? '—' : `${delay.toFixed(1)} ms`;
@@ -574,7 +574,7 @@ function Diagnostics({run,metrics,open,onClose}:{
 
 type TraceRecordingSession = {run:SimulationState; apply:(points:Point[])=>void};
 
-function personalBestSummary(map:StoredRoom, physics = map.local.config.physicsProfile ?? dalraeProfileId) {
+function personalBestSummary(map:StoredRoom, physics = map.local.config.physicsProfile ?? calibratedProfileId) {
   const best = map.local.personalBests?.[physics];
   const profile = physicsProfileNames[physics];
   switch (modeFor(map.definition)) {
@@ -589,7 +589,7 @@ function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return load
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const chosenBest = chosen && personalBestSummary(chosen);
 const run = recording?.run ?? gameRun;
-const runBest = chosen && gameRun && gameRun.result ? personalBestSummary(chosen,gameRun.config.physicsProfile ?? dalraeProfileId) : null;
+const runBest = chosen && gameRun && gameRun.result ? personalBestSummary(chosen,gameRun.config.physicsProfile ?? calibratedProfileId) : null;
 const hudAccuracy = run?.trace ? (run.result ? traceAccuracy(run.trace) : liveTraceAccuracy(run.trace)) : null;
 const playing = screen==='game' || recording!==null;
 const [countdownRemaining,setCountdownRemaining] = useState(0);
@@ -650,7 +650,7 @@ const finish = (s:SimulationState) => {
     return;
   }
   if (!chosen || !s.result || !sameCourse(chosen.definition,s.room)) return;
-  const physics = s.config.physicsProfile ?? dalraeProfileId;
+  const physics = s.config.physicsProfile ?? calibratedProfileId;
   const previousBest = chosen.local.personalBests?.[physics];
   const personalBest = bestAfterRun(previousBest,s);
   if (s.result.kind!=='death' && personalBest===previousBest) return;
@@ -886,7 +886,7 @@ return <>
           <dl className="map-details">
             <div><dt>Gamemode</dt><dd>{gameModeNames[modeFor(chosen.definition)]}</dd></div>
             <div><dt>Arena size</dt><dd>{chosen.definition.arena.width} × {chosen.definition.arena.height} units</dd></div>
-            <div><dt>Physics</dt><dd>{physicsProfileNames[chosen.local.config.physicsProfile ?? dalraeProfileId]}</dd></div>
+            <div><dt>Physics</dt><dd>{physicsProfileNames[chosen.local.config.physicsProfile ?? calibratedProfileId]}</dd></div>
             {chosenBest && <div><dt>{chosenBest.label}</dt><dd>{chosenBest.value==='—' ? 'No runs yet' : chosenBest.value}</dd></div>}
           </dl>
         </header>

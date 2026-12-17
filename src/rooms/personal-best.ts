@@ -1,4 +1,4 @@
-import { modeFor, type GameMode, type PersonalBest, type RoomDefinition } from '../domain/model.ts';
+import { defaultTraceDifficulty, modeFor, type GameMode, type PersonalBest, type RoomDefinition } from '../domain/model.ts';
 import type { SimulationState } from '../simulation/engine.ts';
 import { traceAccuracy } from '../simulation/modes.ts';
 
@@ -34,7 +34,11 @@ export function sameCourse(a: RoomDefinition, b: RoomDefinition) {
   const course = (room:RoomDefinition) => {
     const mode = modeFor(room);
     const {arena,spawn,obstacles,goal,food,trace,hotspots} = room;
-    return {mode,arena,spawn:mode==='tracer' ? undefined : spawn,obstacles,goal,food:food ?? [],trace:trace ?? [],hotspots:hotspots ?? []};
+    return {
+      mode,arena,spawn:mode==='tracer' ? undefined : spawn,obstacles,goal,food:food ?? [],trace:trace ?? [],
+      traceDifficulty:mode==='tracer' ? room.traceDifficulty ?? defaultTraceDifficulty : undefined,
+      hotspots:hotspots ?? [],
+    };
   };
   return JSON.stringify(course(a)) === JSON.stringify(course(b));
 }

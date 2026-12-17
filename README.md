@@ -31,7 +31,7 @@ Changing gamemodes asks for confirmation and removes the outgoing mode’s goal,
 
 ## Provisional rules
 
-**Calibrated rubbing v1** is selected for new maps. **Dalrae reference** remains available in Player settings and remains selected for existing maps with no saved profile choice. Changing the selection applies on the next run. The rubbing model is calibrated on food-free telemetry. Food speed remains provisional and is added separately. See [CALIBRATION.md](CALIBRATION.md) for the measured and fitted values and [REFERENCE_PHYSICS.md](REFERENCE_PHYSICS.md) for the fallback and shared mechanics.
+**Calibrated rubbing v1** is the default for all maps. Older libraries open with the calibrated profile, and **Dalrae reference** can be selected manually in Player settings for any map. A manual selection applies on the next run. The rubbing model is calibrated on food-free telemetry. Food speed remains provisional and is added separately. See [CALIBRATION.md](CALIBRATION.md) for the measured and fitted values and [REFERENCE_PHYSICS.md](REFERENCE_PHYSICS.md) for the reference profile and shared mechanics.
 
 Player settings use starting score. Zero points starts with a 2-unit body, and each 10 points adds 0.30 units. If the full starting body cannot fit behind the spawn, the tail stays at the end of the available space while the body grows to the configured length. The body has its score-based width from spawn. Existing player sizes are converted when loaded. Additional latency sets the nominal local input delay in milliseconds. Each accepted turn samples up to 15 ms of jitter on either side of that delay, with a floor of 0 ms.
 

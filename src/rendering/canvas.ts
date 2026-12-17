@@ -5,6 +5,7 @@ import { sampleHead } from './head.ts';
 import { wallHandles } from './wall-handles.ts';
 import { defaultColors, type Colors } from './colors.ts';
 import { arenaBackdrop, paintArena, paintWall } from './arena.ts';
+import { paintFood, paintFoodPull } from './food.ts';
 import { paintGoal, paintMode, paintTraceRecording, type EditorOverlay } from './modes.ts';
 export type SnakeDisplayMode = 'snake' | 'both' | 'tracer';
 
@@ -92,16 +93,7 @@ if (selectedWall && handlePixelSize) {
 }
 const traceReview = run?.result && run.trace;
 if (!traceReview) paintMode(ctx,room,run,modePixel,appearance?.editor);
-const food = run ? run.bodyState.food : room.food;
-if (food?.length) {
-  ctx.fillStyle = '#f6c874';
-  ctx.beginPath();
-  for (const { x, y } of food) {
-    ctx.moveTo(x + 0.07, y);
-    ctx.arc(x, y, 0.07, 0, 2 * Math.PI);
-  }
-  ctx.fill();
-}
+paintFood(ctx,t,room.food,run);
 if(!run&&modeFor(room)!=='tracer'){const s=room.spawn,v=vector[s.direction];ctx.fillStyle='#f6c874';ctx.beginPath();ctx.arc(s.x,s.y,0.22,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f6c874';ctx.lineWidth=2/t.scale;ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(s.x+v.x*0.9,s.y+v.y*0.9);ctx.stroke()}
 if (run) {
   if (run.activeBoost && !run.result && run.time>0) {
@@ -149,6 +141,7 @@ if (run) {
     ctx.stroke(tip);
   }
 
+  paintFoodPull(ctx,run);
   if (traceReview) paintMode(ctx,room,run,modePixel,appearance?.editor);
   if (run.recordedPath) paintTraceRecording(ctx,run,modePixel);
 

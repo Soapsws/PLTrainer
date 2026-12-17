@@ -70,8 +70,8 @@ export type PhysicsProfile = {
   };
 };
 
-export { calibratedProfile, dalraeProfile as defaultProfile };
+export { calibratedProfile };
 
 export function physicsProfileFor(id:PhysicsProfileId|undefined) {
-  return id===calibratedProfileId ? calibratedProfile : dalraeProfile;
+  return id===dalraeProfileId ? dalraeProfile : calibratedProfile;
 }

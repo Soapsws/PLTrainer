@@ -1,4 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {defaultProfile} from '../physics/profile.ts';import { advanceTo, createRun as createJitteredRun, findBoostSurface, queueDirection } from './engine.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,physicsProfileIds,type RoomDefinition} from '../domain/model.ts';import {dalraeProfile} from '../physics/dalrae-profile.ts';import { advanceTo, createRun as createJitteredRun, findBoostSurface, queueDirection } from './engine.ts';
+import { updateFoodTick } from './body-state.ts';
 import { createRunWithoutJitter as createRun } from './run-test-fixtures.ts';
 const room=()=>{const r=newRoom();r.obstacles=[];r.goal=null;r.spawn={x:10,y:10,direction:'right'};return r};
 test('a long gap between frames allows steering afterward if the run survives', () => {
@@ -73,7 +74,7 @@ test('isolated turns execute on the key timestamp with zero latency and jitter',
 });
 
 test('turn jitter is bounded by half the profile interval and never makes latency negative',()=>{
-  const profile = {...defaultProfile,timing:{...defaultProfile.timing,minimumTurnInterval:.02}};
+  const profile = {...dalraeProfile,timing:{...dalraeProfile.timing,minimumTurnInterval:.02}};
   for (const [latencyMs,sample,expected] of [[40,-1,.130],[40,1,.150],[0,-1,.100],[0,1,.110]] as const) {
     let draws = 0;
     const run = createJitteredRun(room(),{startingScore:0,latencyMs},profile,(minimum,maximum)=>{
@@ -91,7 +92,7 @@ test('turn jitter is bounded by half the profile interval and never makes latenc
 });
 
 test('opposing jitter values cannot reorder queued corners or bypass turn spacing',()=>{
-  const profile = {...defaultProfile,timing:{...defaultProfile.timing,rapidInputDelay:0}};
+  const profile = {...dalraeProfile,timing:{...dalraeProfile.timing,rapidInputDelay:0}};
   const makeRun = () => {
     const offsets = [.015,-.015];
     const run = createJitteredRun(room(),{startingScore:0,latencyMs:30},profile,()=>offsets.shift()!);
@@ -168,10 +169,10 @@ test('intentionally spaced U-turn inputs are accepted while both corners are sti
   queueDirection(s,'down',.1);queueDirection(s,'left',.145);
   advanceTo(s,.234);assert.equal(s.direction,'down');
   advanceTo(s,.235);assert.equal(s.direction,'left');
-  assert.ok(Math.abs(s.body[1].y-s.body[2].y-defaultProfile.movement.baseSpeed*.045)<1e-8);
+  assert.ok(Math.abs(s.body[1].y-s.body[2].y-dalraeProfile.movement.baseSpeed*.045)<1e-8);
 });
 test('queued corners cannot execute closer than the minimum time even if their spatial gap has passed',()=>{
-  const p={...defaultProfile,timing:{...defaultProfile.timing,scheduleInput:(t:number)=>t,rapidInputDelay:0}};
+  const p={...dalraeProfile,timing:{...dalraeProfile.timing,scheduleInput:(t:number)=>t,rapidInputDelay:0}};
   const s=createRun(room(),{startingScore:95,latencyMs:0},p);
   queueDirection(s,'down',.1);queueDirection(s,'right',.1);
   advanceTo(s,.129);assert.equal(s.direction,'down');
@@ -179,7 +180,7 @@ test('queued corners cannot execute closer than the minimum time even if their s
   assert.ok(Math.abs(s.lastTurnAt!-.13)<1e-9);
 });
 test('corners split forward motion at the minimum path gap and keep the remaining travel',()=>{
-  const p={...defaultProfile,timing:{...defaultProfile.timing,scheduleInput:(t:number)=>t,minimumTurnInterval:0,rapidInputDelay:0}};
+  const p={...dalraeProfile,timing:{...dalraeProfile.timing,scheduleInput:(t:number)=>t,minimumTurnInterval:0,rapidInputDelay:0}};
   const s=createRun(room(),{startingScore:95,latencyMs:0},p);
   queueDirection(s,'down',.1);queueDirection(s,'right',.1);advanceTo(s,.2);
   assert.equal(s.direction,'right');
@@ -198,14 +199,14 @@ test('rapid turn path is identical across coarse and fine frame advances',()=>{
   a.body.forEach((point,i)=>assert.ok(Math.hypot(point.x-b.body[i].x,point.y-b.body[i].y)<1e-8));
 });
 test('swept thin goal and obstacle',()=>{const r=room();r.goal={x:11,y:9,width:.01,height:2};let s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'completed');r.goal=null;r.obstacles=[{id:'wall',x:11,y:9,width:.01,height:2,boostable:false}];s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'death')});
-test('boost only from boostable surface',()=>{const r=room();r.obstacles=[{id:'rail',x:11,y:10.15,width:8,height:.3,boostable:true}];const a=createRun(r,{startingScore:95,latencyMs:0});advanceTo(a,.5);assert.ok(a.speed>defaultProfile.movement.baseSpeed);r.obstacles[0].boostable=false;const b=createRun(r,{startingScore:95,latencyMs:0});advanceTo(b,.5);assert.equal(b.speed,defaultProfile.movement.baseSpeed)});
-test('injected timing profile changes execution time',()=>{const p={...defaultProfile,timing:{...defaultProfile.timing,scheduleInput:(t:number)=>t+.4}};const s=createRun(room(),{startingScore:95,latencyMs:100},p);queueDirection(s,'down',.2);advanceTo(s,.3);assert.equal(s.direction,'right');advanceTo(s,.7);assert.equal(s.direction,'down')});
+test('boost only from boostable surface',()=>{const r=room();r.obstacles=[{id:'rail',x:11,y:10.15,width:8,height:.3,boostable:true}];const a=createRun(r,{startingScore:95,latencyMs:0},dalraeProfile);advanceTo(a,.5);assert.ok(a.speed>dalraeProfile.movement.baseSpeed);r.obstacles[0].boostable=false;const b=createRun(r,{startingScore:95,latencyMs:0},dalraeProfile);advanceTo(b,.5);assert.equal(b.speed,dalraeProfile.movement.baseSpeed)});
+test('injected timing profile changes execution time',()=>{const p={...dalraeProfile,timing:{...dalraeProfile.timing,scheduleInput:(t:number)=>t+.4}};const s=createRun(room(),{startingScore:95,latencyMs:100},p);queueDirection(s,'down',.2);advanceTo(s,.3);assert.equal(s.direction,'right');advanceTo(s,.7);assert.equal(s.direction,'down')});
 test('point head passes with visible body overlap until centerline reaches solid obstacle',()=>{const r=room();r.obstacles=[{id:'near',x:11,y:10.02,width:1,height:2,boostable:false}];const s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result,null);assert.ok(s.head.x>11)});
 test('death position and marker coordinate are the exact obstacle boundary crossing',()=>{const r=room();r.obstacles=[{id:'wall',x:11,y:9,width:.001,height:2,boostable:false}];const s=createRun(r,{startingScore:95,latencyMs:0});advanceTo(s,1);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-11)<1e-10);assert.deepEqual(s.result?.position,s.head)});
-test('room boundary is hit at the actual boundary, independent of zoom and thickness',()=>{const r=room();r.arena.width=12;const p={...defaultProfile,growth:{...defaultProfile.growth,thicknessForLength:()=>4},camera:{...defaultProfile.camera,scaleForLength:()=>100}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,2);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-12)<1e-10)});
+test('room boundary is hit at the actual boundary, independent of zoom and thickness',()=>{const r=room();r.arena.width=12;const p={...dalraeProfile,growth:{...dalraeProfile.growth,thicknessForLength:()=>4},camera:{...dalraeProfile.camera,scaleForLength:()=>100}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,2);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-12)<1e-10)});
 test('self crossing hits the older body centerline but close parallel movement survives',()=>{const r=room();r.spawn.x=30;const s=createRun(r,{startingScore:600,latencyMs:0});s.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:12},{x:8,y:12},{x:8,y:10}];s.head={x:10,y:10};s.direction='right';advanceTo(s,1.5);assert.equal(s.result?.kind,'death');assert.equal(s.result?.detail,'self');assert.ok(Math.abs(s.head.x-12)<1e-10);
   const t=createRun(r,{startingScore:600,latencyMs:0});t.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:10.04},{x:8,y:10.04},{x:8,y:10}];t.head={x:10,y:10};t.direction='right';advanceTo(t,.4);assert.equal(t.result,null)});
-test('active boost source follows eligible surface and clears while speed decays',()=>{const r=room();r.obstacles=[{id:'rail',x:10,y:10.15,width:2,height:.2,boostable:true}];const s=createRun(r,{startingScore:95,latencyMs:0});assert.equal(s.activeBoost?.id,'rail');advanceTo(s,1.72);assert.equal(s.activeBoost,null);assert.ok(s.speed>defaultProfile.movement.baseSpeed)});
+test('active boost source follows eligible surface and clears while speed decays',()=>{const r=room();r.obstacles=[{id:'rail',x:10,y:10.15,width:2,height:.2,boostable:true}];const s=createRun(r,{startingScore:95,latencyMs:0});assert.equal(s.activeBoost?.id,'rail');advanceTo(s,1.72);assert.equal(s.activeBoost,null);assert.ok(s.speed>dalraeProfile.movement.baseSpeed)});
 test('following any arena border preserves base speed and shows no boost source',()=>{
   const r = room();
   const spawns:RoomDefinition['spawn'][] = [
@@ -220,10 +221,10 @@ test('following any arena border preserves base speed and shows no boost source'
     assert.equal(run.result,null);
     assert.equal(run.activeBoost,null);
     assert.equal(findBoostSurface(run,Infinity),null);
-    assert.equal(run.speed,defaultProfile.movement.baseSpeed);
+    assert.equal(run.speed,dalraeProfile.movement.baseSpeed);
   }
 });
-test('maximum provisional speed cannot tunnel through a thin obstacle',()=>{const r=room();r.obstacles=[{id:'thin',x:10.025,y:9,width:.0001,height:2,boostable:false}];const p={...defaultProfile,movement:{...defaultProfile.movement,baseSpeed:9.7}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,1/240);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-10.025)<1e-10)});
+test('maximum provisional speed cannot tunnel through a thin obstacle',()=>{const r=room();r.obstacles=[{id:'thin',x:10.025,y:9,width:.0001,height:2,boostable:false}];const p={...dalraeProfile,movement:{...dalraeProfile.movement,baseSpeed:9.7}};const s=createRun(r,{startingScore:95,latencyMs:0},p);advanceTo(s,1/240);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-10.025)<1e-10)});
 
 test('nearer surface accelerates faster without changing the speed ceiling',()=>{
   const rail={id:'rail',x:8,y:10.2,width:20,height:.2,boostable:true};
@@ -231,17 +232,17 @@ test('nearer surface accelerates faster without changing the speed ceiling',()=>
   const a=createRun(near,{startingScore:95,latencyMs:0}),b=createRun(far,{startingScore:95,latencyMs:0});
   advanceTo(a,.5);advanceTo(b,.5);
   assert.ok(a.speed>b.speed);
-  assert.ok(b.speed>defaultProfile.movement.baseSpeed);
-  advanceTo(a,20);assert.ok(a.speed<=defaultProfile.movement.candidateHighSpeed);
+  assert.ok(b.speed>dalraeProfile.movement.baseSpeed);
+  advanceTo(a,20);assert.ok(a.speed<=dalraeProfile.movement.candidateHighSpeed);
 });
 test('turning preserves speed, and stepped surfaces can become the new source',()=>{
   const r=room();r.obstacles=[{id:'first',x:8,y:10.3,width:2.7,height:.2,boostable:true},{id:'step',x:10.7,y:10.2,width:5,height:.2,boostable:true}];
-  const p={...defaultProfile,timing:{...defaultProfile.timing,scheduleInput:(t:number)=>t}};
+  const p={...dalraeProfile,timing:{...dalraeProfile.timing,scheduleInput:(t:number)=>t}};
   const s=createRun(r,{startingScore:95,latencyMs:0},p);
   assert.equal(s.activeBoost?.id,'first');
   advanceTo(s,.7);
   assert.equal(s.activeBoost?.id,'step');
-  assert.ok(s.speed>defaultProfile.movement.baseSpeed);
+  assert.ok(s.speed>dalraeProfile.movement.baseSpeed);
   const speed=s.speed;queueDirection(s,'down',s.time);advanceTo(s,s.time);
   assert.equal(s.speed,speed);
   assert.equal(s.direction,'down');
@@ -262,4 +263,21 @@ test('reference pickups collect after the tick speed update and grow by traveled
   assert.ok(Math.abs(s.bodyState.visualLength-2.15)<1e-10);
   assert.ok(Math.abs(s.speed-1.512)<1e-10);
   assert.ok(Math.abs(s.head.x-s.body.at(-1)!.x-2.15)<1e-10);
+});
+
+test('food picks up strictly inside the Dalrae radius on both profiles',()=>{
+  const r = room();
+  r.spawn = {x:.6,y:.6,direction:'right'};
+  const inside = {x:1,y:1};
+  const onRadius = {x:1.2,y:.6};
+  const outside = {x:1.1,y:1.1};
+  r.food = [inside,onRadius,outside];
+
+  for (const physicsProfile of physicsProfileIds) {
+    const run = createRun(r,{startingScore:0,latencyMs:0,physicsProfile});
+    updateFoodTick(run);
+    assert.equal(run.bodyState.score,10);
+    assert.deepEqual(run.bodyState.food,[onRadius,outside]);
+    assert.deepEqual(run.bodyState.collectedFood,[{...inside,time:0}]);
+  }
 });

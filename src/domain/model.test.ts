@@ -20,9 +20,10 @@ test('each gamemode transition removes its dedicated geometry and preserves shar
   const trace = [{x:8,y:8},{x:8,y:11}];
   const hotspots = [{id:'test',x:8,y:9,radius:1,start:0,warning:1,active:1}];
   for (const from of gameModes) {
-    const original = validateRoom({...shared,mode:from,goal,trace,hotspots});
+    const original = validateRoom({...shared,mode:from,goal,trace,traceDifficulty:'hard',hotspots});
     assert.equal(original.goal !== null,from==='navigation');
     assert.equal('trace' in original,from==='tracer');
+    assert.equal(original.traceDifficulty,from==='tracer' ? 'hard' : undefined);
     assert.equal('hotspots' in original,from==='survival');
     for (const to of gameModes) {
       if (from===to) continue;
@@ -31,6 +32,7 @@ test('each gamemode transition removes its dedicated geometry and preserves shar
       assert.equal(modeFor(draft),to);
       assert.equal(draft.goal,null);
       assert.equal('trace' in draft,false);
+      assert.equal('traceDifficulty' in draft,false);
       assert.equal(draft.hotspots?.length,to==='survival' ? 3 : undefined);
       assert.ok(draft.hotspots?.every(spot=>spot.id!=='test') ?? true);
       const {mode,hotspots:preplaced,...remaining} = draft;
@@ -41,4 +43,12 @@ test('each gamemode transition removes its dedicated geometry and preserves shar
       assert.equal(draft.hotspots?.length,from==='survival' ? 3 : undefined);
     }
   }
+});
+
+test('Tracer difficulty defaults to Medium and round-trips through map JSON',()=>{
+  const legacy = {...newRoom(),mode:'tracer',trace:[{x:8,y:8},{x:8,y:11}]};
+  assert.equal(validateRoom(legacy).traceDifficulty,'medium');
+  const pro = validateRoom({...legacy,traceDifficulty:'pro'});
+  assert.equal(validateRoom(JSON.parse(roomJSON(pro))).traceDifficulty,'pro');
+  assert.throws(()=>validateRoom({...legacy,traceDifficulty:'expert'}),/Unknown Tracer difficulty/);
 });

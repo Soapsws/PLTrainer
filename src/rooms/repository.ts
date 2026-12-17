@@ -5,7 +5,7 @@ import { mapTemplates, modePracticeMaps } from './templates.ts';
 import { readPersonalBest } from './personal-best.ts';
 
 const KEY = 'vector-movement-rooms-v1';
-const libraryVersion = 2;
+const libraryVersion = 3;
 
 function addModePracticeMaps(rooms: StoredRoom[]): StoredRoom[] {
   return [...rooms, ...modePracticeMaps
@@ -13,16 +13,17 @@ function addModePracticeMaps(rooms: StoredRoom[]): StoredRoom[] {
     .map(map=>makeStored(map.definition,map.id))];
 }
 
-function loadConfig(config: RunConfig & { startingLength?: number }): RunConfig {
+function loadConfig(config: RunConfig & { startingLength?: number }, migratePhysics:boolean): RunConfig {
+  const physicsProfile = migratePhysics ? calibratedProfileId : config.physicsProfile ?? calibratedProfileId;
   if (config.startingScore === undefined && typeof config.startingLength === 'number') {
     const length = config.startingLength;
     const validLegacyLength = Number.isFinite(length) && length >= .5 && length <= 200;
     const score = validLegacyLength
       ? referenceScoreForLength(Math.max(dalraeWorldCandidates.defaultLength, length))
       : NaN;
-    return validateConfig({startingScore: score, latencyMs: config.latencyMs, physicsProfile:config.physicsProfile ?? dalraeProfileId});
+    return validateConfig({startingScore: score, latencyMs: config.latencyMs, physicsProfile});
   }
-  return validateConfig({...config,physicsProfile:config.physicsProfile ?? dalraeProfileId});
+  return validateConfig({...config,physicsProfile});
 }
 
 export function loadRooms(): StoredRoom[] {
@@ -31,7 +32,8 @@ export function loadRooms(): StoredRoom[] {
   try {
     const saved = JSON.parse(raw);
     const legacy = Array.isArray(saved);
-    const list = legacy ? saved : saved?.version === libraryVersion ? saved.rooms : null;
+    const list = legacy ? saved : saved?.version === 2 || saved?.version === libraryVersion ? saved.rooms : null;
+    const migratePhysics = legacy || saved?.version === 2;
     if (!Array.isArray(list)) throw new Error();
     const rooms = list.map(room => {
       const definition = validateRoom(room.definition);
@@ -46,7 +48,7 @@ export function loadRooms(): StoredRoom[] {
         id: String(room.id),
         definition,
         local: {
-          config: loadConfig(room.local.config),
+          config: loadConfig(room.local.config,migratePhysics),
           lastDeath: room.local.lastDeath ?? null,
           starred: room.local.starred === true,
           ...(Object.keys(personalBests).length ? {personalBests} : {}),
@@ -68,5 +70,5 @@ export function saveRooms(rooms: StoredRoom[]) {
 }
 
 export function makeStored(definition = newRoom(), id: string = crypto.randomUUID()): StoredRoom {
-  return {id, definition: validateRoom(definition), local: {config: {...defaultConfig,physicsProfile:calibratedProfileId}, lastDeath: null}};
+  return {id, definition: validateRoom(definition), local: {config: {...defaultConfig}, lastDeath: null}};
 }

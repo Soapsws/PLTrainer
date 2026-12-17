@@ -4,6 +4,9 @@ export type Rect = Point & { width: number; height: number };
 export type Obstacle = Rect & { id: string; boostable: boolean };
 export const gameModes = ['freestyle','navigation','tracer','survival'] as const;
 export const maxTraceVertices = 500;
+export const traceDifficulties = ['easy','medium','hard','pro'] as const;
+export type TraceDifficulty = typeof traceDifficulties[number];
+export const defaultTraceDifficulty: TraceDifficulty = 'medium';
 export type GameMode = typeof gameModes[number];
 export const gameModeNames: Record<GameMode,string> = {
   freestyle:'Freestyle', navigation:'Navigation', tracer:'Tracer', survival:'Survival',
@@ -11,7 +14,7 @@ export const gameModeNames: Record<GameMode,string> = {
 export type Hotspot = Point & {
   id:string; radius:number; start:number; warning:number; active:number; repeat?:number;
 };
-export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; hotspots?:Hotspot[] };
+export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[] };
 export const dalraeProfileId = 'dalrae-local-1';
 export const calibratedProfileId = 'calibrated-rubbing-v1';
 export const physicsProfileIds = [calibratedProfileId,dalraeProfileId] as const;
@@ -24,7 +27,7 @@ export type PersonalBest =
 export type PersonalBests = Partial<Record<PhysicsProfileId,PersonalBest>>;
 export type RoomLocalState = { config: RunConfig; lastDeath: Point | null; starred?: boolean; personalBests?: PersonalBests };
 export type StoredRoom = { id: string; definition: RoomDefinition; local: RoomLocalState };
-export const defaultConfig: RunConfig = { startingScore: 0, latencyMs: 0 };
+export const defaultConfig: RunConfig = { startingScore: 0, latencyMs: 0, physicsProfile: calibratedProfileId };
 export const directions: Direction[] = ['up','down','left','right'];
 export const vector: Record<Direction, Point> = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
 export function cloneRoom(room: RoomDefinition): RoomDefinition { return structuredClone(room); }
@@ -38,6 +41,7 @@ export function switchRoomMode(room: RoomDefinition, mode: GameMode) {
   room.mode = mode;
   room.goal = null;
   delete room.trace;
+  delete room.traceDifficulty;
   delete room.hotspots;
   if (mode === 'survival') {
     const {width,height} = room.arena;
@@ -91,7 +95,9 @@ export function validateRoom(value: unknown): RoomDefinition {
   if (mode === 'tracer' && (!Array.isArray(v.trace) || v.trace.length < 2)) {
     throw new Error('Tracer maps need a start point and at least one segment.');
   }
+  const traceDifficulty = v.traceDifficulty === undefined ? defaultTraceDifficulty : v.traceDifficulty;
   if (mode === 'tracer') {
+    if (!traceDifficulties.includes(traceDifficulty)) throw new Error('Unknown Tracer difficulty.');
     if (v.trace.length > maxTraceVertices) throw new Error(`Trace must have at most ${maxTraceVertices} vertices.`);
     for (const [i, point] of v.trace.entries()) {
       const previous = v.trace[i-1];
@@ -154,7 +160,7 @@ export function validateRoom(value: unknown): RoomDefinition {
     obstacles: v.obstacles.map((o:Obstacle)=>({id:o.id,x:o.x,y:o.y,width:o.width,height:o.height,boostable:o.boostable})),
     ...(v.food === undefined ? {} : {food: v.food.map((point:Point)=>({x:point.x,y:point.y}))}),
     ...(v.mode === undefined ? {} : {mode}),
-    ...(mode === 'tracer' ? {trace: v.trace.map(({x,y}:Point)=>({x,y}))} : {}),
+    ...(mode === 'tracer' ? {trace: v.trace.map(({x,y}:Point)=>({x,y})),traceDifficulty} : {}),
     ...(mode !== 'survival' || v.hotspots === undefined ? {} : {hotspots: v.hotspots.map(({id,x,y,radius,start,warning,active,repeat}:Hotspot)=>
       ({id,x,y,radius,start,warning,active,...(repeat === undefined ? {} : {repeat})}))}),
     goal: mode !== 'navigation' ? null : {x:v.goal.x,y:v.goal.y,width:v.goal.width,height:v.goal.height}

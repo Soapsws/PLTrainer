@@ -3,7 +3,7 @@ import {physicsProfileFor, type BoostSource, type Hit, type PhysicsProfile} from
 import type {RubbingState} from '../physics/calibrated-rubbing.ts';
 import {segmentRectFraction} from '../physics/geometry.ts';
 import {createBodyState, updateFoodTick} from './body-state.ts';
-import { hotspotContact, hotspotPhase, recordTracePoint, sampleTrace, startTrace, type TraceRun } from './modes.ts';
+import { hotspotContact, hotspotPhase, matchTraceMovement, recordTracePoint, startTrace, type TraceRun } from './modes.ts';
 export type RunResult = { kind:'death'|'completed'; elapsed:number; position:Point; detail:string };
 export type DirectionEvent = {time:number;arrivalTime:number;direction:Direction;order:number};
 type PredictedTurn = { direction: Direction; distance: number; inputAt: number };
@@ -59,7 +59,7 @@ export function createRun(room:RoomDefinition,config:RunConfig,profile:PhysicsPr
     if (!snapshot.trace || snapshot.trace.length<2) throw new Error('Draw a trace before playing.');
     const endpoint = traceEndpoint(snapshot.trace,snapshot.arena);
     if (!endpoint) throw new Error('The trace endpoint must be inside the arena.');
-    trace = startTrace(snapshot.trace,endpoint);
+    trace = startTrace(snapshot.trace,endpoint,snapshot.traceDifficulty);
     spawn = {...trace.points[0], direction:directionBetween(trace.points[0],trace.points[1])};
   }
   const hotspots = mode === 'survival' ? snapshot.hotspots ?? [] : [];
@@ -170,7 +170,7 @@ function step(s:SimulationState,dt:number,turnDistance:number){
   s.bodyState.visualLength = p.growth.lengthAfterTravel(s.bodyState,distance*f);
   if (tailMoved) trim(s.body,s.bodyState.visualLength);
   s.time+=dt*f;
-  if (s.trace) sampleTrace(s.trace,from,s.head,s.distanceTravelled,distance*f);
+  if (s.trace) matchTraceMovement(s.trace,from,s.head);
   s.distanceTravelled+=distance*f;
   s.speed=hit?speedAfter(dt*f):proposedSpeed;
   s.activeBoost=hit?null:findBoostSurface(s);

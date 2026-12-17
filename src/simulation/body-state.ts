@@ -6,6 +6,7 @@ export type BodyState = {
   targetLength: number;
   visualLength: number;
   food: Point[];
+  collectedFood: (Point & {time:number})[];
   lastPickupAt: number;
   combo: number;
   foodBoostActive: boolean;
@@ -13,7 +14,7 @@ export type BodyState = {
 };
 
 export function createBodyState(score: number, targetLength: number, visualLength: number, food: Point[] = []): BodyState {
-  return {score, targetLength, visualLength, food: [...food], lastPickupAt: -Infinity, combo: 0, foodBoostActive: false, foodSpeed: 0};
+  return {score, targetLength, visualLength, food: [...food], collectedFood: [], lastPickupAt: -Infinity, combo: 0, foodBoostActive: false, foodSpeed: 0};
 }
 
 export function updateFoodTick(run: SimulationState) {
@@ -31,8 +32,11 @@ export function updateFoodTick(run: SimulationState) {
   });
   run.speed = velocity.speed;
   state.foodSpeed = velocity.foodSpeed;
+  const pickupRadiusSquared = food.pickupRadius**2;
   state.food = state.food.filter(point => {
-    if (Math.hypot(run.head.x - point.x, run.head.y - point.y) >= food.pickupRadius) return true;
+    const dx = run.head.x-point.x, dy = run.head.y-point.y;
+    if (dx*dx+dy*dy >= pickupRadiusSquared) return true;
+    state.collectedFood.push({...point,time:run.time});
     state.combo = run.time - state.lastPickupAt < food.comboWindowSeconds - 1e-10 ? state.combo + 1 : 0;
     state.lastPickupAt = run.time;
     state.score += food.scorePerPickup;

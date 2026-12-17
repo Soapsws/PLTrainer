@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultConfig, directionBetween, physicsProfileIds } from '../domain/model.ts';
-import { defaultProfile } from '../physics/profile.ts';
+import { dalraeProfile } from '../physics/dalrae-profile.ts';
 import { advanceTo, queueDirection } from '../simulation/engine.ts';
 import { createRunWithoutJitter as createRun } from '../simulation/run-test-fixtures.ts';
 import { hotspotPhase, traceAccuracy } from '../simulation/modes.ts';
@@ -80,7 +80,7 @@ test('boost straight gives room to accelerate and then decay beyond the wall', (
     advanceTo(run,leftWallAt+2);
     assert.equal(run.result,null);
     const speed = run.speed;
-    assert.ok(speed > defaultProfile.movement.baseSpeed);
+    assert.ok(speed > dalraeProfile.movement.baseSpeed);
     advanceTo(run,leftWallAt+3);
     assert.equal(run.result,null);
     assert.ok(run.speed < speed);
@@ -92,7 +92,7 @@ test('food trail awards score, grows the body, and activates the food combo', ()
   advanceTo(run,9);
   assert.equal(run.result,null);
   assert.ok(run.bodyState.score >= 60);
-  assert.ok(run.speed > defaultProfile.movement.baseSpeed);
+  assert.ok(run.speed > dalraeProfile.movement.baseSpeed);
   assert.ok(run.bodyState.visualLength > 2);
 });
 
