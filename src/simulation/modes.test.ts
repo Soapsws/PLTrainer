@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { modeFor, newRoom, roomJSON, validateRoom, type Hotspot } from '../domain/model.ts';
-import { moveTraceCorner, snapTracePoint } from '../editor/trace-path.ts';
+import { moveTraceCorner, moveTraceStart, snapTracePoint } from '../editor/trace-path.ts';
 import { calibratedProfile } from '../physics/calibrated-profile.ts';
 import { advanceTo, endTraceRecording, queueDirection } from './engine.ts';
 import { createRunWithoutJitter as createRun, createTraceRecordingWithoutJitter as createTraceRecording } from './run-test-fixtures.ts';
@@ -254,6 +254,21 @@ test('trace vertices snap cardinally and edits preserve connected leg orientatio
   assert.deepEqual(snapTracePoint(points[0],{x:3,y:7}),{x:2,y:7});
   assert.deepEqual(moveTraceCorner(points,1,{x:9,y:4}),[{x:2,y:4},{x:9,y:4},{x:9,y:9},{x:4,y:9}]);
   assert.throws(()=>validateRoom({...openRoom(),mode:'tracer',trace:[{x:2,y:2},{x:4,y:4}]}),/horizontal or vertical/);
+});
+
+test('moving the Tracer spawn updates the playable start and keeps its heading', () => {
+  const trace = [{x:3,y:5},{x:12,y:5},{x:12,y:9},{x:18,y:9}];
+  const room = {...newRoom(),mode:'tracer' as const,trace};
+  const moved = moveTraceStart(trace,{x:4,y:6},room);
+  assert.deepEqual(moved,[{x:4,y:6},{x:12,y:6},{x:12,y:9},{x:18,y:9}]);
+
+  const saved = validateRoom(JSON.parse(roomJSON({...room,trace:moved})));
+  const run = createRun(saved);
+  assert.deepEqual(run.head,{x:4,y:6});
+  assert.equal(run.direction,'right');
+  assert.deepEqual(saved.spawn,room.spawn);
+  assert.equal(moveTraceStart(trace,{x:12,y:5},room),trace);
+  assert.equal(moveTraceStart(trace,{x:15,y:6},room),trace);
 });
 
 test('Survival hits at activation if the head is inside the warning bloom', () => {

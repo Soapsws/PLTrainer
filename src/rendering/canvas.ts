@@ -1,4 +1,4 @@
-import {modeFor,roomGoal,vector,type Point,type RoomDefinition} from '../domain/model.ts';
+import {directionBetween,modeFor,roomGoal,vector,type Point,type RoomDefinition} from '../domain/model.ts';
 import type {SimulationState} from '../simulation/engine.ts';
 import type {TraceRun} from '../simulation/trace-scoring.ts';
 import { sampleHead } from './head.ts';
@@ -111,7 +111,23 @@ if (handlePixelSize) {
   }
 }
 paintFood(ctx,t,room.food,run);
-if(!run&&modeFor(room)!=='tracer'){const s=room.spawn,v=vector[s.direction];ctx.fillStyle='#f6c874';ctx.beginPath();ctx.arc(s.x,s.y,0.22,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f6c874';ctx.lineWidth=2/t.scale;ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(s.x+v.x*0.9,s.y+v.y*0.9);ctx.stroke()}
+const tracer = modeFor(room)==='tracer';
+if (!run && (!tracer || appearance?.editor)) {
+  const trace = tracer ? room.trace : undefined;
+  const spawn = trace?.[0] ?? room.spawn;
+  const direction = trace && trace.length>=2 ? directionBetween(trace[0],trace[1]) : room.spawn.direction;
+  const heading = vector[direction];
+  ctx.fillStyle = '#f6c874';
+  ctx.beginPath();
+  ctx.arc(spawn.x,spawn.y,tracer ? 6*modePixel : .22,0,Math.PI*2);
+  ctx.fill();
+  ctx.strokeStyle = '#f6c874';
+  ctx.lineWidth = 2/t.scale;
+  ctx.beginPath();
+  ctx.moveTo(spawn.x,spawn.y);
+  ctx.lineTo(spawn.x+heading.x*.9,spawn.y+heading.y*.9);
+  ctx.stroke();
+}
 if (run) {
   const centerline = new Path2D();
   centerline.moveTo(run.head.x, run.head.y);

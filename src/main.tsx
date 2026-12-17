@@ -1,10 +1,11 @@
 let startupError='';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
-import{cloneRoom,defaultNavigationGoal,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
+import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
+import {moveTraceStart,pointInArena} from './editor/trace-path.ts';
 import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,type WallCopy} from './editor/map-clipboard.ts';
 import type {EditorOverlay} from './rendering/modes.ts';
 import {liveTraceAccuracy,traceAccuracy} from './simulation/trace-scoring.ts';
@@ -454,7 +455,8 @@ type EditorDrag =
   | {kind:'wall-move'|'wall-corner'; start:Point; original:Obstacle}
   | {kind:'goal-move'; start:Point; original:Rect}
   | {kind:'goal-edge'; edge:WallEdge; start:Point; original:Rect}
-  | {kind:'spawn'; start:Point; original:Point};
+  | {kind:'spawn'; start:Point; original:Point}
+  | {kind:'trace-start'; start:Point; original:Point; points:Point[]};
 
 function containsPoint(rect: Rect, point: Point) {
   return point.x >= rect.x && point.x <= rect.x + rect.width &&
@@ -503,6 +505,9 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   stored:StoredRoom;colors:Colors;onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
 }){const[draft,setDraft]=useState(()=>cloneRoom(stored.definition)),[sel,setSel]=useState<string|null>(null),[mode,setMode]=useState<'visual'|'json'>('visual'),[json,setJson]=useState(roomJSON(stored.definition)),[error,setError]=useState(''),drag=useRef<EditorDrag|null>(null);const change=(f:(r:RoomDefinition)=>void)=>setDraft(prev=>{const next=cloneRoom(prev);f(next);return next});const selected=draft.obstacles.find(o=>o.id===sel);const setNum=(scope:'arena'|'spawn'|'goal'|'obstacle',key:string,n:number)=>change(r=>{const obj:any=scope==='obstacle'?r.obstacles.find(o=>o.id===sel):(r as any)[scope];if(obj)obj[key]=n});const tools = useModeTools(draft,change,mode==='visual');
   const gameMode = modeFor(draft);
+  const tracePoints = gameMode==='tracer' ? draft.trace : undefined;
+  const traceStart = tracePoints?.[0];
+  const spawn = traceStart ?? draft.spawn;
   const goal = roomGoal(draft);
   const [copiedItem,setCopiedItem] = useState<MapClipboardItem|null>(null);
   const [componentMenu,setComponentMenu] = useState<ComponentMenu|null>(null);
@@ -636,11 +641,19 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
       return;
     }
 
+    const onSpawn = Math.hypot(point.x-spawn.x,point.y-spawn.y) < 12*worldPerPixel;
     const edge = selected && wallHandleAt(selected, point, worldPerPixel);
     const goalEdge = goal && wallHandleAt(goal,point,worldPerPixel);
     if (kind === 'down') {
       tools.selectHotspot('');
       const start = point;
+      if (gameMode==='tracer' && onSpawn) {
+        drag.current = traceStart && tracePoints
+          ? {kind:'trace-start',start,original:traceStart,points:tracePoints}
+          : {kind:'spawn',start,original:draft.spawn};
+        setSel(null);
+        return 'move';
+      }
       if (goal && (goalEdge || containsPoint(goal,point))) {
         drag.current = goalEdge
           ? {kind:'goal-edge',edge:goalEdge,start,original:goal}
@@ -660,7 +673,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
         return corner ? 'nwse-resize' : 'move';
       }
       setSel(null);
-      if (gameMode !== 'tracer' && Math.hypot(point.x - draft.spawn.x, point.y - draft.spawn.y) < 12 * worldPerPixel) {
+      if (onSpawn) {
         drag.current = {kind:'spawn', start, original:{...draft.spawn}};
         return 'move';
       }
@@ -669,6 +682,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
 
     const active = drag.current;
     if (!active) {
+      if (gameMode==='tracer' && onSpawn) return 'move';
       const resizeEdge = goalEdge || edge;
       return resizeEdge ? wallResizeCursor(resizeEdge) : undefined;
     }
@@ -703,10 +717,16 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
             y:Math.max(0,Math.min(room.arena.height-active.original.height,original.y+delta.y)),
           };
           break;
-        case 'spawn':
-          room.spawn.x = original.x + delta.x;
-          room.spawn.y = original.y + delta.y;
+        case 'trace-start': {
+          const points = moveTraceStart(active.points,{x:original.x+delta.x,y:original.y+delta.y},room);
+          if (points!==active.points) room.trace = points;
           break;
+        }
+        case 'spawn': {
+          const target = {x:original.x+delta.x,y:original.y+delta.y};
+          Object.assign(room.spawn,gameMode==='tracer' ? pointInArena(target,room.arena) : target);
+          break;
+        }
       }
     });
     if (active.kind === 'wall-edge' || active.kind === 'goal-edge') return wallResizeCursor(active.edge);
@@ -784,10 +804,26 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
           })}
           <h3>Arena</h3>
           <div className="field-grid">{(['width','height'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={draft.arena[k]} onChange={e=>setNum('arena',k,Number(e.target.value))}/></label>)}</div>
-          <h3>{gameMode==='tracer' ? 'Shared spawn' : 'Spawn'}</h3>
-          {gameMode==='tracer' && <p className="note">Recording starts here. When playing a finished trace, you start at its first vertex.</p>}
-            <div className="field-grid">{(['x','y'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={draft.spawn[k]} onChange={e=>setNum('spawn',k,Number(e.target.value))}/></label>)}</div>
-            <label>Direction<select value={draft.spawn.direction} onChange={e=>change(r=>{r.spawn.direction=e.target.value as Direction})}>{directions.map(d=><option key={d}>{d}</option>)}</select></label>
+          <h3>Spawn</h3>
+          {traceStart && tracePoints ? <>
+            <p className="note">Drag the spawn marker or enter its coordinates. The first trace segment sets the heading.</p>
+            <div className="field-grid">{(['x','y'] as const).map(axis=><label key={axis}>Spawn {axis}
+              <input type="number" step="any" value={traceStart[axis]} onChange={event=>{
+                const value = event.currentTarget.valueAsNumber;
+                if (Number.isFinite(value)) change(room=>{
+                  if (room.trace?.length) room.trace = moveTraceStart(room.trace,{...room.trace[0],[axis]:value},room);
+                });
+              }}/>
+            </label>)}</div>
+            {tracePoints.length>=2 && <p className="note">Direction {directionBetween(tracePoints[0],tracePoints[1])}</p>}
+            <details>
+              <summary>Recording spawn</summary>
+              <SpawnFields value={draft.spawn} onChange={settings=>change(room=>{Object.assign(room.spawn,settings)})}/>
+            </details>
+          </> : <>
+            {gameMode==='tracer' && <p className="note">The recording starts here. Once a target trace exists, its first point becomes the play spawn.</p>}
+            <SpawnFields value={draft.spawn} onChange={settings=>change(room=>{Object.assign(room.spawn,settings)})}/>
+          </>}
           {(gameMode==='navigation' || gameMode==='tracer') && <>
             <h3>{gameMode==='tracer' ? 'End box' : 'Goal'}</h3>
             {goal ? <>
@@ -818,6 +854,21 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     {pendingMode && <ModeChangeDialog draft={draft} next={pendingMode.mode}
       onCancel={()=>setPendingMode(null)} onConfirm={confirmModeChange}/>}
   </div>;
+}
+function SpawnFields({value,onChange}:{
+  value:RoomDefinition['spawn'];
+  onChange:(update:Partial<RoomDefinition['spawn']>)=>void;
+}){
+  return <>
+    <div className="field-grid">{(['x','y'] as const).map(axis=><label key={axis}>{axis}
+      <input type="number" step="any" value={value[axis]}
+        onChange={event=>onChange({[axis]:Number(event.currentTarget.value)})}/>
+    </label>)}</div>
+    <label>Direction<select value={value.direction}
+      onChange={event=>onChange({direction:event.currentTarget.value as Direction})}>
+      {directions.map(direction=><option key={direction}>{direction}</option>)}
+    </select></label>
+  </>;
 }
 function RectFields({value,onChange}:{value:Rect;onChange:(k:keyof Rect,n:number)=>void}){return <div className="field-grid">{(['x','y','width','height'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={value[k]} onChange={e=>onChange(k,Number(e.target.value))}/></label>)}</div>}
 const turnSampleLimit = 20;

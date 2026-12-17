@@ -21,10 +21,10 @@ export function isEmptyPastePoint(room:RoomDefinition, point:Point, worldPerPixe
   const mode = modeFor(room);
   if (mode==='navigation' && room.goal && contains(room.goal,point)) return false;
   if (mode==='survival' && hotspotAt(room,point,worldPerPixel)) return false;
-  const tolerance = (mode==='tracer' ? 7 : 12)*worldPerPixel;
+  const trace = mode==='tracer' ? room.trace : undefined;
+  const tolerance = (trace?.length ? 7 : 12)*worldPerPixel;
   const hitBox = {x:point.x-tolerance,y:point.y-tolerance,width:2*tolerance,height:2*tolerance};
-  if (mode==='tracer') {
-    const trace = room.trace ?? [];
+  if (mode==='tracer' && trace?.length) {
     const endpoint = roomGoal(room);
     return !(endpoint && contains(endpoint,point)) && !trace.some((vertex,index)=>
       contains(hitBox,vertex) || (index>0 && segmentRectFraction(trace[index-1],vertex,hitBox)!==null));
