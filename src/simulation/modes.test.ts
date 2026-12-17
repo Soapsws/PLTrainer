@@ -212,7 +212,7 @@ test('Tracer finishes on the custom end box and charges the skipped target tail'
   assert.ok(traceAccuracy(run.trace!)<55);
 });
 
-test('trace recording uses the shared spawn and stores executed corners after the tail passes them',()=>{
+test('trace recording stays anchored at the shared spawn and stores every corner',()=>{
   const draft = validateRoom({...openRoom(),mode:'tracer',countdown:7,trace:[{x:7,y:10},{x:8,y:10}]});
   const run = createTraceRecording(draft);
   assert.equal(run.room.countdown,3);
@@ -226,7 +226,9 @@ test('trace recording uses the shared spawn and stores executed corners after th
   assert.ok(Math.abs(run.time-7.5)<1e-8);
   assert.deepEqual(run.recordedPath?.map(({x,y})=>[+x.toFixed(8),+y.toFixed(8)]),
     [[5,10],[8,10],[8,13],[13.25,13]]);
-  assert.ok(run.body.every(point=>point.x>8));
+  assert.deepEqual(run.body.at(-1),{x:draft.spawn.x,y:draft.spawn.y});
+  assert.ok(Math.abs(run.bodyState.visualLength-run.distanceTravelled)<1e-8);
+  assert.ok(run.bodyState.visualLength>run.bodyState.targetLength);
   assert.deepEqual(draft.trace,[{x:7,y:10},{x:8,y:10}]);
   const replay = validateRoom({...draft,trace:run.recordedPath});
   const attempt = createRun(replay);
@@ -237,23 +239,22 @@ test('trace recording uses the shared spawn and stores executed corners after th
   assert.ok(traceAccuracy(attempt.trace!) > 99.99);
 });
 
-test('trace recording stops at the live body and can cross the route after the tail has cleared', () => {
-  const tightLoop = createTraceRecording(openRoom());
-  queueDirection(tightLoop,'down',.2);
-  queueDirection(tightLoop,'left',.4);
-  queueDirection(tightLoop,'up',.65);
-  advanceTo(tightLoop,1);
-  assert.equal(tightLoop.result?.detail,'self');
-  assert.ok(Math.abs(tightLoop.head.y-10)<1e-10);
-  assert.deepEqual(tightLoop.recordedPath?.at(-1),tightLoop.head);
-
-  const wideLoop = createTraceRecording(openRoom());
-  queueDirection(wideLoop,'down',1);
-  queueDirection(wideLoop,'left',2);
-  queueDirection(wideLoop,'up',3.1);
-  advanceTo(wideLoop,4.5);
-  assert.equal(wideLoop.result,null);
-  assert.ok(wideLoop.head.y<10);
+test('recorded routes remain collidable past the normal body length', () => {
+  const map = openRoom();
+  const recording = createTraceRecording(map);
+  const normal = createRun(map);
+  for (const run of [recording,normal]) {
+    queueDirection(run,'down',1);
+    queueDirection(run,'left',2);
+    queueDirection(run,'up',2.8);
+    advanceTo(run,4.5);
+  }
+  assert.equal(recording.result?.detail,'self');
+  assert.ok(Math.abs(recording.head.y-10)<1e-10);
+  assert.deepEqual(recording.recordedPath?.at(-1),recording.head);
+  assert.deepEqual(recording.body.at(-1),{x:5,y:10});
+  assert.equal(normal.result,null);
+  assert.ok(normal.head.y<10);
 });
 
 test('a recording that hits a wall stays ended and retry starts with a clean path',()=>{

@@ -2,7 +2,6 @@ import {cloneRoom, contains, directionBetween, modeFor, roomGoal, validateLatenc
 import {calibratedProfile} from '../physics/calibrated-profile.ts';
 import type {BoostSource, Hit, PhysicsProfile} from '../physics/profile.ts';
 import type {RubbingState} from '../physics/calibrated-rubbing.ts';
-import {segmentRectFraction} from '../physics/geometry.ts';
 import {createBodyState, updateFoodTick} from './body-state.ts';
 import { hotspotContact, hotspotPhase } from './modes.ts';
 import { sampleTrace, recordTracePoint, startTrace, type TraceRun } from './trace-scoring.ts';
@@ -30,25 +29,12 @@ export function findBoostSurface(s:SimulationState, distance=s.profile.boost.dis
   return p.sourceAt(s.head,s.direction,s.room.arena,s.room.obstacles,distance,p.boundaryBoostable,p.cornerEligible);
 }
 
-function startingBody(room: RoomDefinition, head: Point, direction: Direction, targetLength: number, growth:PhysicsProfile['growth']) {
-  const {width, height} = room.arena;
-  if (head.x <= 0 || head.x >= width || head.y <= 0 || head.y >= height ||
-      room.obstacles.some(obstacle => contains(obstacle, head))) {
+function validateSpawn(room:RoomDefinition, head:Point) {
+  const {width,height} = room.arena;
+  if (head.x<=0 || head.x>=width || head.y<=0 || head.y>=height ||
+      room.obstacles.some(obstacle=>contains(obstacle,head))) {
     throw new Error('Spawn must be inside the arena and outside obstacles.');
   }
-
-  const heading = vector[direction];
-  const boundaryDistance = heading.x === 1 ? head.x : heading.x === -1 ? width - head.x
-    : heading.y === 1 ? head.y : height - head.y;
-  const candidateLength = growth.initialLength(targetLength,boundaryDistance);
-  const end = {x: head.x - heading.x * candidateLength, y: head.y - heading.y * candidateLength};
-  let clearFraction = 1;
-  for (const obstacle of room.obstacles) {
-    const hit = segmentRectFraction(head, end, obstacle);
-    if (hit !== null) clearFraction = Math.min(clearFraction, hit);
-  }
-  const length = candidateLength * clearFraction;
-  return {length, tail: {x: head.x - heading.x * length, y: head.y - heading.y * length}};
 }
 
 export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedProfile,
@@ -70,13 +56,13 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
   const startingScore = validateStartingScore(snapshot.startingScore);
   const targetLength = profile.growth.lengthForScore(startingScore);
   const head = copy(spawn);
-  const {length, tail} = startingBody(snapshot, head, spawn.direction, targetLength,profile.growth);
+  validateSpawn(snapshot,head);
   const s:SimulationState={
-    mode,trace,recordedPath:null,hotspots,room:snapshot,profile,head,body:[copy(head),tail],direction:spawn.direction,
+    mode,trace,recordedPath:null,hotspots,room:snapshot,profile,head,body:[copy(head),copy(head)],direction:spawn.direction,
     speed:profile.movement.baseSpeed*speedMultiplier,speedMultiplier,manualBoost:false,time:0,result:null,activeBoost:null,pending:[],order:0,turns:[],
     distanceTravelled:0,lastTurnAt:null,lastTurnInputAt:null,lastTurnDistance:0,lastInputAt:null,
     sampleTurnJitter:sampleJitter,
-    bodyState:createBodyState(startingScore,targetLength,length,snapshot.food),nextFoodTick:profile.food?.intervalSeconds??Infinity,
+    bodyState:createBodyState(startingScore,targetLength,snapshot.food),nextFoodTick:profile.food?.intervalSeconds??Infinity,
     rubbing:profile.rubbing ? {charge:0,speed:profile.movement.baseSpeed,targetSpeed:profile.movement.baseSpeed} : null,
     nextRubbingTick:profile.rubbing?.intervalSeconds??Infinity,
   };
@@ -157,7 +143,8 @@ function step(s:SimulationState,dt:number,turnDistance:number){
   const v=vector[s.direction],from=copy(s.head);
   const distance = s.speed * dt;
   const to={x:from.x+v.x*distance,y:from.y+v.y*distance};
-  const tailTravelAfter = (distance:number) => p.growth.tailTravelAfter(s.bodyState,distance);
+  const recording = s.recordedPath!==null;
+  const tailTravelAfter = (distance:number) => recording ? 0 : p.growth.tailTravelAfter(s.bodyState,distance);
   const goal = s.trace?.endpoint ?? (s.mode === 'navigation' ? s.room.goal : null);
   let hit = p.collision.firstCollision({from,to},s.room.arena,s.room.obstacles,goal,s.body,tailTravelAfter);
   for (const spot of s.hotspots) {
@@ -171,12 +158,15 @@ function step(s:SimulationState,dt:number,turnDistance:number){
   const f=hit?.fraction??1;
   s.head={x:from.x+(to.x-from.x)*f,y:from.y+(to.y-from.y)*f};
   s.body[0]=copy(s.head);
-  const tailMoved = tailTravelAfter(distance*f)>0;
-  s.bodyState.visualLength = p.growth.lengthAfterTravel(s.bodyState,distance*f);
+  const travelled = distance*f;
+  const tailMoved = tailTravelAfter(travelled)>0;
+  s.bodyState.visualLength = recording
+    ? s.bodyState.visualLength+travelled
+    : p.growth.lengthAfterTravel(s.bodyState,travelled);
   if (tailMoved) trim(s.body,s.bodyState.visualLength);
   s.time+=dt*f;
-  if (s.trace) sampleTrace(s.trace,from,s.head,s.distanceTravelled,distance*f);
-  s.distanceTravelled+=distance*f;
+  if (s.trace) sampleTrace(s.trace,from,s.head,s.distanceTravelled,travelled);
+  s.distanceTravelled+=travelled;
   s.activeBoost=hit?null:findBoostSurface(s);
   if(hit)s.result={kind:hit.kind,elapsed:s.time,position:copy(s.head),detail:hit.detail};
   if (s.result) {

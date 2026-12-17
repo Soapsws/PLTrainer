@@ -24,35 +24,46 @@ test('a long gap between frames records the collision time instead of the return
   assert.deepEqual(s.result?.position, {x:13,y:10});
   assert.ok(Math.abs(s.result!.elapsed - 2) < 1e-8);
 });
-test('straight movement and body length',()=>{const s=createRun({...room(),startingScore:95});advanceTo(s,1);assert.ok(Math.abs(s.head.x-11.5)<.02);assert.ok(Math.abs(s.head.x-s.body.at(-1)!.x-4.85)<.02)});
-test('a 4,000-point starting body grows from the arena edge until full length', () => {
+test('the body grows forward from spawn and then moves at full length', () => {
+  const map = room();
+  const run = createRun({...map,startingScore:95});
+  assert.deepEqual(run.body,[{x:10,y:10},{x:10,y:10}]);
+  advanceTo(run,1);
+  assert.ok(Math.abs(run.head.x-11.5)<1e-8);
+  assert.deepEqual(run.body.at(-1),{x:10,y:10});
+  advanceTo(run,4);
+  assert.ok(Math.abs(run.head.x-run.body.at(-1)!.x-4.85)<1e-8);
+});
+
+test('a 4,000-point body keeps its tail at spawn until reaching full length', () => {
   const r = room();
   r.arena.width = 180;
   const s = createRun({...r,startingScore:4000});
-  const anchor = {x:0, y:10};
-  assert.equal(s.bodyState.targetLength, 122);
-  assert.deepEqual(s.body.at(-1), anchor);
-  advanceTo(s, 74);
-  assert.equal(s.result, null);
-  assert.deepEqual(s.body.at(-1), anchor);
-  assert.ok(Math.abs(s.bodyState.visualLength - 121) < 1e-8);
-  advanceTo(s, 75);
-  assert.equal(s.bodyState.visualLength, 122);
-  assert.ok(Math.abs(s.body.at(-1)!.x - .5) < 1e-8);
+  const anchor = {x:10,y:10};
+  assert.equal(s.bodyState.targetLength,122);
+  assert.equal(s.bodyState.visualLength,0);
+  assert.deepEqual(s.body.at(-1),anchor);
+  advanceTo(s,81);
+  assert.equal(s.result,null);
+  assert.deepEqual(s.body.at(-1),anchor);
+  assert.ok(Math.abs(s.bodyState.visualLength-121.5)<1e-8);
+  advanceTo(s,82);
+  assert.equal(s.bodyState.visualLength,122);
+  assert.ok(Math.abs(s.body.at(-1)!.x-11)<1e-8);
 });
 
-test('a wall behind spawn anchors the tail through a corner during growth', () => {
+test('a wall behind spawn does not extend the tail backward during growth', () => {
   const r = room();
-  r.obstacles = [{id:'behind', x:6, y:9, width:2, height:2, boostable:false}];
+  r.obstacles = [{id:'behind',x:6,y:9,width:2,height:2,boostable:false}];
   const s = createRun({...r,startingScore:100});
-  queueDirection(s, 'down', .5);
-  advanceTo(s, 1.5);
-  assert.equal(s.result, null);
-  assert.deepEqual(s.body.at(-1), {x:8, y:10});
-  assert.ok(Math.abs(s.bodyState.visualLength - 4.25) < 1e-8);
-  advanceTo(s, 2.5);
-  assert.equal(s.bodyState.visualLength, 5);
-  assert.ok(Math.abs(s.body.at(-1)!.x - 8.75) < 1e-8);
+  queueDirection(s,'down',.5);
+  advanceTo(s,1.5);
+  assert.equal(s.result,null);
+  assert.deepEqual(s.body.at(-1),{x:10,y:10});
+  assert.ok(Math.abs(s.bodyState.visualLength-2.25)<1e-8);
+  advanceTo(s,3.5);
+  assert.equal(s.bodyState.visualLength,5);
+  assert.ok(Math.abs(s.body.at(-1)!.x-10.25)<1e-8);
 });
 test('input time independent of render intervals',()=>{const a=createRun({...room(),startingScore:95}),b=createRun({...room(),startingScore:95});queueDirection(a,'down',.23);queueDirection(b,'down',.23);advanceTo(a,1);for(let i=1;i<=120;i++)advanceTo(b,i/120);assert.ok(Math.abs(a.head.x-b.head.x)<1e-6);assert.ok(Math.abs(a.head.y-b.head.y)<1e-6)});
 test('a single opposite input is rejected', () => {
@@ -257,12 +268,12 @@ test('food pickups collect after the tick speed update and grow by traveled dist
   assert.equal(s.bodyState.score,60);
   assert.equal(r.food.length,6);
   assert.ok(Math.abs(s.bodyState.targetLength-3.8)<1e-10);
-  assert.equal(s.bodyState.visualLength,2);
+  assert.ok(Math.abs(s.bodyState.visualLength-.15)<1e-10);
   assert.equal(s.speed,1.5);
   advanceTo(s,.2);
-  assert.ok(Math.abs(s.bodyState.visualLength-2.15)<1e-10);
+  assert.ok(Math.abs(s.bodyState.visualLength-.3)<1e-10);
   assert.ok(Math.abs(s.speed-1.512)<1e-10);
-  assert.ok(Math.abs(s.head.x-s.body.at(-1)!.x-2.15)<1e-10);
+  assert.ok(Math.abs(s.head.x-s.body.at(-1)!.x-.3)<1e-10);
 });
 
 test('food picks up strictly inside the pickup radius',()=>{

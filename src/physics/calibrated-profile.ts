@@ -19,7 +19,7 @@ const provisionalFood = {
 };
 
 const provisionalGrowth = {
-  spawnLength:2,
+  minimumTargetLength:2,
   lengthPerPickup:.3,
   scorePerGrowthIncrement:10,
   spawnWidthClient:2.5,
@@ -74,13 +74,12 @@ export const calibratedProfile:PhysicsProfile = {
     sourceAt,
   },
   growth:{
-    lengthForScore:score=>provisionalGrowth.spawnLength+score/provisionalGrowth.scorePerGrowthIncrement*provisionalGrowth.lengthPerPickup,
+    lengthForScore:score=>provisionalGrowth.minimumTargetLength+score/provisionalGrowth.scorePerGrowthIncrement*provisionalGrowth.lengthPerPickup,
     thicknessForLength:length=>{
       const g = provisionalGrowth;
-      const addedLengthClient = (length-g.spawnLength)*clientCoordinatesPerWorldUnit;
+      const addedLengthClient = (length-g.minimumTargetLength)*clientCoordinatesPerWorldUnit;
       return Math.min(g.maximumWidthClient,g.spawnWidthClient+addedLengthClient*g.widthPerClientLength)/clientCoordinatesPerWorldUnit;
     },
-    initialLength:Math.min,
     lengthAfterTravel:growWithTravel,
     tailTravelAfter:tailTravelAfterGrowth,
   },

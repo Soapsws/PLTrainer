@@ -24,7 +24,6 @@ export type PhysicsProfile = {
   growth: {
     lengthForScore:(score:number)=>number;
     thicknessForLength:(length:number)=>number;
-    initialLength:(targetLength:number,boundaryDistance:number)=>number;
     lengthAfterTravel:(lengths:GrowthLengths,distance:number)=>number;
     tailTravelAfter:(lengths:GrowthLengths,distance:number)=>number;
   };

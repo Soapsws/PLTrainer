@@ -13,8 +13,8 @@ export type BodyState = {
   foodSpeed: number;
 };
 
-export function createBodyState(score: number, targetLength: number, visualLength: number, food: Point[] = []): BodyState {
-  return {score, targetLength, visualLength, food: [...food], collectedFood: [], lastPickupAt: -Infinity, combo: 0, foodBoostActive: false, foodSpeed: 0};
+export function createBodyState(score: number, targetLength: number, food: Point[] = []): BodyState {
+  return {score, targetLength, visualLength:0, food: [...food], collectedFood: [], lastPickupAt: -Infinity, combo: 0, foodBoostActive: false, foodSpeed: 0};
 }
 
 export function updateFoodTick(run: SimulationState) {

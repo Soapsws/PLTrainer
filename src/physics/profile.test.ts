@@ -10,13 +10,14 @@ test('calibrated length defaults apply to new runs and saved custom lengths are 
   assert.throws(() => validateRoom({...newRoom(),startingScore:-1}), /0–6600/);
   const run = createRun(newRoom());
   assert.equal(run.profile,calibratedProfile);
-  assert.equal(run.head.x-run.body.at(-1)!.x,2);
+  assert.equal(run.bodyState.targetLength,2);
+  assert.deepEqual(run.body.at(-1),run.head);
   const room = newRoom();
   room.spawn.x = 8;
   const scored = createRun({...room,startingScore:100});
   assert.equal(scored.bodyState.score,100);
   assert.equal(scored.bodyState.targetLength,5);
-  assert.equal(scored.head.x-scored.body.at(-1)!.x,5);
+  assert.deepEqual(scored.body.at(-1),scored.head);
   assert.equal(calibratedProfile.growth.thicknessForLength(2),.05);
   assert.equal(calibratedProfile.growth.thicknessForLength(22),.07);
 });
