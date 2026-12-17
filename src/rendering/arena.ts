@@ -39,10 +39,15 @@ function floorPattern(ctx:CanvasRenderingContext2D) {
   return pattern;
 }
 
+export function surfaceEdgeWidth(kind:'boundary'|'obstacle', pixel:number, editor = false, selected = false) {
+  const worldWidth = kind==='boundary' ? .09 : .058;
+  const editorWidth = (kind==='boundary' ? 1.5 : 1.25)*pixel;
+  return Math.min(8*pixel,Math.max((selected ? 2.5 : 1)*pixel,editor ? editorWidth : worldWidth));
+}
+
 function paintEdge(ctx:CanvasRenderingContext2D, box:Rect, color:string, pixel:number,
-  worldWidth:number, blur:number, dashed = false, selected = false) {
+  core:number, blur:number, dashed = false) {
   const {x,y,width,height} = box;
-  const core = Math.min(8*pixel,Math.max((selected ? 2.5 : 1)*pixel,worldWidth));
   ctx.save();
   ctx.lineJoin = 'round';
   if (pixel <= 1/7) {
@@ -98,7 +103,7 @@ export function paintArena(ctx:CanvasRenderingContext2D, arena:RoomDefinition['a
     }
   }
 
-  paintEdge(ctx,{x:0,y:0,width,height},border,pixel,editor ? 1.5*pixel : .09,editor ? 8 : 15);
+  paintEdge(ctx,{x:0,y:0,width,height},border,pixel,surfaceEdgeWidth('boundary',pixel,editor),editor ? 8 : 15);
 }
 
 export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Colors, t:Transform,
@@ -109,5 +114,5 @@ export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Co
     x > (ctx.canvas.width-t.ox)/t.scale+margin || y > (ctx.canvas.height-t.oy)/t.scale+margin) return;
   ctx.fillStyle = colors.wall;
   ctx.fillRect(x,y,width,height);
-  paintEdge(ctx,wall,colors.wallBorder,pixel,editor ? 1.25*pixel : .058,editor ? 8 : 11,!wall.boostable,selected);
+  paintEdge(ctx,wall,colors.wallBorder,pixel,surfaceEdgeWidth('obstacle',pixel,editor,selected),editor ? 8 : 11,!wall.boostable);
 }

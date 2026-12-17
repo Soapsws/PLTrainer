@@ -5,6 +5,7 @@ import { sampleHead } from './head.ts';
 import { wallHandles } from './wall-handles.ts';
 import { defaultColors, type Colors } from './colors.ts';
 import { arenaBackdrop, paintArena, paintWall } from './arena.ts';
+import { paintBoostEffect } from './boost-effect.ts';
 import { paintFood, paintFoodPull } from './food.ts';
 import { paintGoal, paintMode, paintTraceRecording, type EditorOverlay } from './modes.ts';
 export type SnakeDisplayMode = 'snake' | 'both' | 'tracer';
@@ -74,6 +75,18 @@ const editor = Boolean(handlePixelSize);
 paintArena(ctx,room.arena,t,modePixel,editor,colors.wallBorder);
 if (modeFor(room)==='navigation' && room.goal) paintGoal(ctx,room.goal,modePixel);
 for (const wall of room.obstacles) paintWall(ctx,wall,colors,t,modePixel,editor,wall.id===selected);
+const wallPaste = appearance?.editor?.wallPaste;
+if (editor && wallPaste) {
+  const {x,y,width,height} = wallPaste;
+  ctx.save();
+  ctx.fillStyle = '#a5beff28';
+  ctx.strokeStyle = '#a5beff';
+  ctx.lineWidth = 1.5*modePixel;
+  ctx.setLineDash([5*modePixel,4*modePixel]);
+  ctx.fillRect(x,y,width,height);
+  ctx.strokeRect(x,y,width,height);
+  ctx.restore();
+}
 const selectedWall = handlePixelSize && room.obstacles.find(wall => wall.id === selected);
 if (selectedWall && handlePixelSize) {
   const pixel = handlePixelSize / t.scale;
@@ -96,29 +109,22 @@ if (!traceReview) paintMode(ctx,room,run,modePixel,appearance?.editor);
 paintFood(ctx,t,room.food,run);
 if(!run&&modeFor(room)!=='tracer'){const s=room.spawn,v=vector[s.direction];ctx.fillStyle='#f6c874';ctx.beginPath();ctx.arc(s.x,s.y,0.22,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f6c874';ctx.lineWidth=2/t.scale;ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(s.x+v.x*0.9,s.y+v.y*0.9);ctx.stroke()}
 if (run) {
-  if (run.activeBoost && !run.result && run.time>0) {
-    ctx.strokeStyle = 'rgba(118,240,215,0.46)';
-    ctx.lineWidth = 1.5 / t.scale;
-    ctx.beginPath();
-    ctx.moveTo(run.head.x, run.head.y);
-    ctx.lineTo(run.activeBoost.point.x, run.activeBoost.point.y);
-    ctx.stroke();
-  }
   const centerline = new Path2D();
   centerline.moveTo(run.head.x, run.head.y);
   for (let i = 1; i < run.body.length; i++) {
     centerline.lineTo(run.body[i].x, run.body[i].y);
   }
   ctx.lineJoin = 'round';
+  // Score sets the width immediately. The visible path may still be growing.
+  const width = run.profile.growth.thicknessForLength(run.bodyState.targetLength);
   if (appearance?.displayMode !== 'tracer') {
-    // Score sets the width immediately. The visible path may still be growing.
-    const width = run.profile.growth.thicknessForLength(run.bodyState.targetLength);
     ctx.strokeStyle = colors.body;
     ctx.lineCap = 'round';
     ctx.lineWidth = width;
     ctx.stroke(centerline);
     drawHead(ctx, run.body, width);
   }
+  paintBoostEffect(ctx,run,modePixel,width,colors.wallBorder);
   if (appearance && appearance.displayMode !== 'snake') {
     ctx.strokeStyle = colors.tracer;
     ctx.lineWidth = 1 / t.scale;

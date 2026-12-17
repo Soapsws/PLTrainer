@@ -41,6 +41,10 @@ Leave Vite running for live reload, or reopen the exact URL printed by a fresh d
 
 The app makes no network calls during ordinary use. It uses local system fonts.
 
+## Before publishing
+
+- Trim the default Maps library to a small set of polished starter maps. Keep development test maps available as fixtures, and preserve maps users already saved in their browser.
+
 ## Manual check
 
 - Create two rooms, edit/save/cancel geometry, then refresh and verify names and previews.

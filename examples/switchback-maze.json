@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "Switchback Maze",
+  "mode": "freestyle",
+  "countdown": 2,
+  "arena": { "width": 22, "height": 14 },
+  "spawn": { "x": 2.75, "y": 11.45, "direction": "right" },
+  "obstacles": [
+    { "id": "west-rail", "x": 5.2, "y": 2.4, "width": 0.85, "height": 8.5, "boostable": true },
+    { "id": "west-gate", "x": 5.2, "y": 12, "width": 0.85, "height": 0.75, "boostable": false },
+    { "id": "west-island", "x": 7.1, "y": 5.1, "width": 1.25, "height": 4.8, "boostable": false },
+    { "id": "inner-west-wall", "x": 9.4, "y": 4.05, "width": 0.85, "height": 8.25, "boostable": false },
+    { "id": "inner-west-gate", "x": 9.4, "y": 1.2, "width": 0.85, "height": 1.75, "boostable": true },
+    { "id": "center-rail", "x": 11.3, "y": 4.7, "width": 1.25, "height": 5.2, "boostable": true },
+    { "id": "inner-east-wall", "x": 13.6, "y": 1.7, "width": 0.85, "height": 9.2, "boostable": true },
+    { "id": "inner-east-gate", "x": 13.6, "y": 12, "width": 0.85, "height": 0.75, "boostable": false },
+    { "id": "east-island", "x": 15.5, "y": 5.1, "width": 1.25, "height": 4.8, "boostable": false },
+    { "id": "east-rail", "x": 17.8, "y": 4.05, "width": 0.85, "height": 8.25, "boostable": true },
+    { "id": "east-gate", "x": 17.8, "y": 1.2, "width": 0.85, "height": 1.75, "boostable": false }
+  ],
+  "goal": null
+}
