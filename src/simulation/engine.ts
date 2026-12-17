@@ -84,7 +84,7 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
   return s;
 }
 export function createTraceRecording(draft:RoomDefinition,sampleJitter?:SampleTurnJitter):SimulationState {
-  const room = validateRoom({...draft,mode:'freestyle'});
+  const room = validateRoom({...draft,mode:'freestyle',countdown:3});
   const run = createRun(room,undefined,sampleJitter);
   run.recordedPath = [copy(run.head)];
   return run;

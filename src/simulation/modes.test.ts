@@ -213,8 +213,10 @@ test('Tracer finishes on the custom end box and charges the skipped target tail'
 });
 
 test('trace recording uses the shared spawn and stores executed corners after the tail passes them',()=>{
-  const draft = validateRoom({...openRoom(),mode:'tracer',trace:[{x:7,y:10},{x:8,y:10}]});
+  const draft = validateRoom({...openRoom(),mode:'tracer',countdown:7,trace:[{x:7,y:10},{x:8,y:10}]});
   const run = createTraceRecording(draft);
+  assert.equal(run.room.countdown,3);
+  assert.equal(draft.countdown,7);
   queueDirection(run,'down',2);
   queueDirection(run,'right',4);
   advanceTo(run,6);
@@ -244,6 +246,7 @@ test('a recording that hits a wall stays ended and retry starts with a clean pat
   endTraceRecording(run,10);
   assert.equal(run.result?.kind,'death');
   const retry = createTraceRecording(run.room);
+  assert.equal(retry.room.countdown,3);
   assert.deepEqual(retry.recordedPath,[{x:5,y:10}]);
   assert.equal(retry.result,null);
 });
