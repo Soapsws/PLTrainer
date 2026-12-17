@@ -5,7 +5,7 @@ import { moveTraceCorner, moveTraceStart, snapTracePoint } from '../editor/trace
 import { calibratedProfile } from '../physics/calibrated-profile.ts';
 import { advanceTo, endTraceRecording, queueDirection } from './engine.ts';
 import { createRunWithoutJitter as createRun, createTraceRecordingWithoutJitter as createTraceRecording } from './run-test-fixtures.ts';
-import { hotspotPhase } from './modes.ts';
+import { advanceHotspotSchedule, createHotspotSchedule, hotspotPhase } from './modes.ts';
 import { liveTraceAccuracy, sampleTrace, traceAccuracy } from './trace-scoring.ts';
 
 function openRoom() {
@@ -294,12 +294,32 @@ test('moving the Tracer spawn updates the playable start and keeps its heading',
   assert.equal(moveTraceStart(trace,{x:15,y:6},room),trace);
 });
 
+test('ranged hotspots sample once per phase and resample durations for each cycle', () => {
+  const spot:Hotspot = {id:'ranges',x:8,y:10,radius:1,start:{min:1,max:3},
+    warning:{min:1,max:2},active:{min:1,max:3},repeat:{min:6,max:10}};
+  const samples = [.5,.25,.5,.75,.75,0,.25];
+  const schedule = createHotspotSchedule(spot,()=>samples.shift()!);
+  assert.equal(schedule.start,2);
+  assert.deepEqual(hotspotPhase(schedule,2.625),{kind:'warning',progress:.5,next:3.25});
+  assert.equal(hotspotPhase(schedule,3.25).kind,'active');
+  assert.equal(hotspotPhase(schedule,5.25).next,11);
+  assert.equal(samples.length,3);
+  advanceHotspotSchedule(schedule,11);
+  assert.equal(schedule.start,11);
+  assert.equal(schedule.warning,1.75);
+  assert.equal(schedule.end,13.75);
+  assert.equal(schedule.repeatAt,18);
+  assert.equal(samples.length,0);
+});
+
 test('Survival hits at activation if the head is inside the warning bloom', () => {
   const spot:Hotspot = {id:'test',x:8,y:10,radius:1,start:1,warning:1,active:2,repeat:6};
-  assert.deepEqual(hotspotPhase(spot,1.5),{kind:'warning',progress:.5,next:2});
-  assert.equal(hotspotPhase(spot,2).kind,'active');
-  assert.equal(hotspotPhase(spot,4).kind,'idle');
-  assert.equal(hotspotPhase(spot,7).kind,'warning');
+  const schedule = createHotspotSchedule(spot);
+  assert.deepEqual(hotspotPhase(schedule,1.5),{kind:'warning',progress:.5,next:2});
+  assert.equal(hotspotPhase(schedule,2).kind,'active');
+  assert.equal(hotspotPhase(schedule,4).kind,'idle');
+  advanceHotspotSchedule(schedule,7);
+  assert.equal(hotspotPhase(schedule,7).kind,'warning');
 
   const map = validateRoom({...openRoom(),mode:'survival',hotspots:[spot]});
   assert.deepEqual(validateRoom(JSON.parse(roomJSON(map))),map);

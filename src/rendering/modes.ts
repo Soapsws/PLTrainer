@@ -75,8 +75,9 @@ export function paintMode(ctx:CanvasRenderingContext2D, room:RoomDefinition, run
   }
   if (mode === 'survival') {
     const hotspots = room.hotspots ?? [];
-    for (const spot of hotspots) {
-      const phase = run ? hotspotPhase(spot,run.time) : null;
+    for (const [index,spot] of hotspots.entries()) {
+      const schedule = run?.hotspots[index];
+      const phase = schedule && run ? hotspotPhase(schedule,run.time) : null;
       if (phase?.kind === 'idle') continue;
 
       ctx.save();

@@ -4,7 +4,7 @@ import { directionBetween } from '../domain/model.ts';
 import { calibratedProfile } from '../physics/calibrated-profile.ts';
 import { advanceTo, queueDirection } from '../simulation/engine.ts';
 import { createRunWithoutJitter as createRun } from '../simulation/run-test-fixtures.ts';
-import { hotspotPhase } from '../simulation/modes.ts';
+import { createHotspotSchedule, hotspotPhase } from '../simulation/modes.ts';
 import { traceAccuracy } from '../simulation/trace-scoring.ts';
 import { loadLibrary, makeStored } from './repository.ts';
 import { mapTemplates, modePracticeMaps } from './map-fixtures.ts';
@@ -45,7 +45,7 @@ test('the Survival practice map shows staggered overlapping warnings and allows 
   const map = modePracticeMaps[1].definition;
   const [north,east,south] = map.hotspots;
   const fills = [north,east,south].map(spot=>{
-    const phase = hotspotPhase(spot,4.8);
+    const phase = hotspotPhase(createHotspotSchedule(spot),4.8);
     assert.equal(phase.kind,'warning');
     return phase.progress;
   });

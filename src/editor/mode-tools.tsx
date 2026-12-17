@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { defaultTraceDifficulty, maxHotspots, maxTraceVertices, modeFor, traceDifficulties, type Hotspot, type Point, type RoomDefinition, type TraceDifficulty } from '../domain/model.ts';
+import { defaultTraceDifficulty, maxHotspots, maxTraceVertices, modeFor, timingBounds, traceDifficulties, type Hotspot, type Point, type RoomDefinition, type TimingBounds, type TraceDifficulty } from '../domain/model.ts';
 import { hotspotAt } from './map-clipboard.ts';
 import { moveTraceCorner, pointInArena, snapTracePoint } from './trace-path.ts';
 import type { EditorOverlay } from '../rendering/modes.ts';
@@ -128,13 +128,16 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
     return undefined;
   }
 
-  const changeHotspot = (key:Exclude<keyof Hotspot,'id'>, raw:string) => change(draft=>{
+  const changeHotspot = (edit:(spot:Hotspot)=>void) => change(draft=>{
     const spot = draft.hotspots?.find(item=>item.id===hotspotId);
-    if (spot) {
-      if (key === 'repeat' && raw === '') delete spot.repeat;
-      else spot[key] = Number(raw);
-    }
+    if (spot) edit(spot);
   });
+  const timingFields = [
+    ['start','First warning'],
+    ['warning','Warning duration'],
+    ['active','Lethal duration'],
+    ['repeat','Time between spawns'],
+  ] as const;
   const overlay:EditorOverlay = {
     tracePreview: visual && tool==='draw' ? preview : undefined,
     traceHandles: visual && mode==='tracer',
@@ -190,11 +193,41 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
     </select></label>}
     {hotspot && <>
       <div className="field-grid">
-        {([['x','X'],['y','Y'],['radius','Half-size'],['start','First warning (s)'],['warning','Warning duration (s)'],
-          ['active','Lethal (s)'],['repeat','Repeat every (s)']] as const).map(([key,label])=>
-          <label key={key}>{label}<input type="number" step="any" value={hotspot[key] ?? ''}
-            placeholder={key==='repeat' ? 'Once' : undefined} onChange={event=>changeHotspot(key,event.currentTarget.value)}/></label>)}
+        {([['x','X'],['y','Y'],['radius','Half-size']] as const).map(([key,label])=>
+          <label key={key}>{label}<input type="number" step="any" value={hotspot[key]}
+            onChange={event=>{
+              const value = Number(event.currentTarget.value);
+              changeHotspot(spot=>{spot[key]=value});
+            }}/></label>)}
       </div>
+      <label className="check">
+        <input type="checkbox" checked={hotspot.repeat!==undefined} onChange={event=>{
+          const repeat = event.currentTarget.checked;
+          changeHotspot(spot=>{
+            if (repeat) spot.repeat = Math.max(7,timingBounds(spot.warning).max+timingBounds(spot.active).max);
+            else delete spot.repeat;
+          });
+        }}/> Repeat hotspot
+      </label>
+      {timingFields.map(([key,label])=>{
+        const timing = hotspot[key];
+        if (timing===undefined) return null;
+        const bounds = timingBounds(timing);
+        return <fieldset key={key} className="hotspot-timing">
+          <legend>{label} (s)</legend>
+          <div className="field-grid">
+            {([['min','Min'],['max','Max']] as const).map(([bound,caption])=>
+              <label key={bound}>{caption}<input aria-label={`${label} ${caption.toLowerCase()}`} type="number"
+                min="0" step="any" value={bounds[bound]} onChange={event=>{
+                  const value = Number(event.currentTarget.value);
+                  changeHotspot(spot=>{
+                    const next:TimingBounds = {...timingBounds(spot[key] ?? timing),[bound]:value};
+                    spot[key] = next.min===next.max ? next.min : next;
+                  });
+                }}/></label>)}
+          </div>
+        </fieldset>;
+      })}
       <button type="button" aria-keyshortcuts="Backspace" onClick={removeHotspot}>
         Remove hotspot <em>(Backspace)</em>
       </button>

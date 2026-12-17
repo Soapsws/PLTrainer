@@ -14,9 +14,15 @@ export type GameMode = typeof gameModes[number];
 export const gameModeNames: Record<GameMode,string> = {
   freestyle:'Freestyle', navigation:'Navigation', tracer:'Tracer', survival:'Survival',
 };
+export type TimingBounds = {min:number; max:number};
+export type HotspotTiming = number | TimingBounds;
 export type Hotspot = Point & {
-  id:string; radius:number; start:number; warning:number; active:number; repeat?:number;
+  id:string; radius:number; start:HotspotTiming; warning:HotspotTiming; active:HotspotTiming; repeat?:HotspotTiming;
 };
+
+export function timingBounds(timing:HotspotTiming):TimingBounds {
+  return typeof timing==='number' ? {min:timing,max:timing} : timing;
+}
 export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[] };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
@@ -80,6 +86,14 @@ export function hotspotBounds(spot:Pick<Hotspot,'x'|'y'|'radius'>, progress = 1)
 }
 export function contains(r: Rect,p: Point): boolean { return p.x >= r.x && p.x <= r.x+r.width && p.y >= r.y && p.y <= r.y+r.height; }
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+function validateTiming(value:unknown, label:string, minimum:number):HotspotTiming {
+  const bounds = typeof value==='number' ? timingBounds(value) : value as Partial<TimingBounds>|null;
+  if (!bounds || !finite(bounds.min) || !finite(bounds.max) || bounds.min<minimum || bounds.max<bounds.min) {
+    throw new Error(`Hotspot ${label} needs ordered bounds of at least ${minimum} s.`);
+  }
+  return bounds.min===bounds.max ? bounds.min : {min:bounds.min,max:bounds.max};
+}
+
 function rect(v: any, label: string, arena: {width:number;height:number}): asserts v is Rect {
   if (!v || !finite(v.x) || !finite(v.y) || !finite(v.width) || !finite(v.height) || v.width <= 0 || v.height <= 0) throw new Error(`${label}: x/y must be finite and width/height positive`);
   if (v.x < 0 || v.y < 0 || v.x+v.width > arena.width || v.y+v.height > arena.height) throw new Error(`${label}: outside arena`);
@@ -130,22 +144,29 @@ export function validateRoom(value: unknown): RoomDefinition {
   if (traceSpawn && v.obstacles.some((obstacle:Obstacle)=>contains(obstacle,traceSpawn))) {
     throw new Error('Trace start overlaps an obstacle');
   }
+  let hotspots:Hotspot[]|undefined;
   if (mode === 'survival' && v.hotspots !== undefined) {
     if (!Array.isArray(v.hotspots) || v.hotspots.length > maxHotspots) throw new Error(`Use at most ${maxHotspots} hotspots.`);
     const hotspotIds = new Set<string>();
-    for (const spot of v.hotspots) {
+    hotspots = v.hotspots.map((spot:Hotspot)=>{
       if (!spot || typeof spot.id !== 'string' || !spot.id || hotspotIds.has(spot.id)) throw new Error('Hotspots need unique IDs.');
       hotspotIds.add(spot.id);
       if (!finite(spot.x) || !finite(spot.y) || !insideArena(spot,v.arena) ||
           !finite(spot.radius) || spot.radius <= 0 || spot.radius > 1000) {
         throw new Error('Hotspots need a center inside the arena and a positive radius.');
       }
-      if (!finite(spot.start) || spot.start < 0 || !finite(spot.warning) || spot.warning < .05 ||
-          !finite(spot.active) || spot.active < .05 || !finite(spot.start + spot.warning + spot.active) ||
-          (spot.repeat !== undefined && (!finite(spot.repeat) || spot.repeat < spot.warning + spot.active))) {
-        throw new Error('Hotspots need a nonnegative start, warning and active times of at least 0.05 s, and a repeat interval at least as long as both phases.');
+      const start = validateTiming(spot.start,'first warning',0);
+      const warning = validateTiming(spot.warning,'warning duration',.05);
+      const active = validateTiming(spot.active,'lethal duration',.05);
+      const longestCycle = timingBounds(warning).max+timingBounds(active).max;
+      const repeat = spot.repeat === undefined ? undefined : validateTiming(spot.repeat,'repeat interval',longestCycle);
+      if (!finite(timingBounds(start).max+longestCycle) ||
+          (repeat!==undefined && !finite(timingBounds(start).max+timingBounds(repeat).max))) {
+        throw new Error('The hotspot timing is too large.');
       }
-    }
+      const {id,x,y,radius} = spot;
+      return {id,x,y,radius,start,warning,active,...(repeat!==undefined && {repeat})};
+    });
   }
 
   if (v.food !== undefined) {
@@ -172,8 +193,7 @@ export function validateRoom(value: unknown): RoomDefinition {
     ...(v.food === undefined ? {} : {food: v.food.map((point:Point)=>({x:point.x,y:point.y}))}),
     ...(v.mode === undefined ? {} : {mode}),
     ...(mode === 'tracer' ? {trace: v.trace.map(({x,y}:Point)=>({x,y})),traceDifficulty} : {}),
-    ...(mode !== 'survival' || v.hotspots === undefined ? {} : {hotspots: v.hotspots.map(({id,x,y,radius,start,warning,active,repeat}:Hotspot)=>
-      ({id,x,y,radius,start,warning,active,...(repeat === undefined ? {} : {repeat})}))}),
+    ...(hotspots!==undefined && {hotspots}),
     goal: (mode === 'navigation' || mode === 'tracer') && v.goal
       ? {x:v.goal.x,y:v.goal.y,width:v.goal.width,height:v.goal.height}
       : null

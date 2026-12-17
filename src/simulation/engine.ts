@@ -1,9 +1,9 @@
-import {cloneRoom, contains, directionBetween, modeFor, roomGoal, validateLatency, validateRoom, validateSpeedMultiplier, validateStartingScore, vector, type GameMode, type Hotspot, type Direction, type Point, type RoomDefinition} from '../domain/model.ts';
+import {cloneRoom, contains, directionBetween, modeFor, roomGoal, validateLatency, validateRoom, validateSpeedMultiplier, validateStartingScore, vector, type GameMode, type Direction, type Point, type RoomDefinition} from '../domain/model.ts';
 import {calibratedProfile} from '../physics/calibrated-profile.ts';
 import type {BoostSource, Hit, PhysicsProfile} from '../physics/profile.ts';
 import type {RubbingState} from '../physics/calibrated-rubbing.ts';
 import {createBodyState, updateFoodTick} from './body-state.ts';
-import { hotspotContact, hotspotPhase } from './modes.ts';
+import { advanceHotspotSchedule, createHotspotSchedule, hotspotContact, hotspotPhase, type HotspotSchedule } from './modes.ts';
 import { sampleTrace, recordTracePoint, startTrace, type TraceRun } from './trace-scoring.ts';
 export type RunResult = { kind:'death'|'completed'; elapsed:number; position:Point; detail:string };
 type DirectionEvent = {kind:'direction'; arrivalTime:number; direction:Direction};
@@ -12,7 +12,7 @@ type PredictedTurn = { direction: Direction; distance: number; inputAt: number }
 type SampleTurnJitter = (minimumSeconds:number,maximumSeconds:number)=>number;
 const randomTurnJitter:SampleTurnJitter = (minimum,maximum)=>minimum+(maximum-minimum)*Math.random();
 export type SimulationState = {
-  mode:GameMode;trace:TraceRun|null;recordedPath:Point[]|null;hotspots:Hotspot[];
+  mode:GameMode;trace:TraceRun|null;recordedPath:Point[]|null;hotspots:HotspotSchedule[];
   room:RoomDefinition;profile:PhysicsProfile;head:Point;body:Point[];
   direction:Direction;speed:number;time:number;result:RunResult|null;activeBoost:BoostSource|null;
   speedMultiplier:number;manualBoost:boolean;pending:InputEvent[];order:number;turns:PredictedTurn[];distanceTravelled:number;
@@ -38,7 +38,7 @@ function validateSpawn(room:RoomDefinition, head:Point) {
 }
 
 export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedProfile,
-  sampleJitter:SampleTurnJitter=randomTurnJitter):SimulationState {
+  sampleJitter:SampleTurnJitter=randomTurnJitter,randomHotspotTiming:()=>number=Math.random):SimulationState {
   const snapshot = cloneRoom(room);
   snapshot.latencyMs = validateLatency(snapshot.latencyMs);
   const speedMultiplier = validateSpeedMultiplier(snapshot.speedMultiplier);
@@ -52,7 +52,7 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
     trace = startTrace(snapshot.trace,endpoint,snapshot.traceDifficulty);
     spawn = {...trace.points[0], direction:directionBetween(trace.points[0],trace.points[1])};
   }
-  const hotspots = mode === 'survival' ? snapshot.hotspots ?? [] : [];
+  const hotspots = mode==='survival' ? (snapshot.hotspots ?? []).map(spot=>createHotspotSchedule(spot,randomHotspotTiming)) : [];
   const startingScore = validateStartingScore(snapshot.startingScore);
   const targetLength = profile.growth.lengthForScore(startingScore);
   const head = copy(spawn);
@@ -147,11 +147,11 @@ function step(s:SimulationState,dt:number,turnDistance:number){
   const tailTravelAfter = (distance:number) => recording ? 0 : p.growth.tailTravelAfter(s.bodyState,distance);
   const goal = s.trace?.endpoint ?? (s.mode === 'navigation' ? s.room.goal : null);
   let hit = p.collision.firstCollision({from,to},s.room.arena,s.room.obstacles,goal,s.body,tailTravelAfter);
-  for (const spot of s.hotspots) {
-    if (hotspotPhase(spot,s.time).kind !== 'active') continue;
-    const fraction = hotspotContact(from,to,spot);
+  for (const schedule of s.hotspots) {
+    if (hotspotPhase(schedule,s.time).kind !== 'active') continue;
+    const fraction = hotspotContact(from,to,schedule.spot);
     if (fraction !== null && (!hit || fraction <= hit.fraction) &&
-        hotspotPhase(spot,s.time + dt * fraction).kind === 'active') {
+        hotspotPhase(schedule,s.time + dt * fraction).kind === 'active') {
       hit = {fraction,kind:'death',detail:'hotspot'} satisfies Hit;
     }
   }
@@ -189,10 +189,11 @@ export function advanceTo(s:SimulationState,targetSeconds:number){
   if(!Number.isFinite(targetSeconds)||targetSeconds<s.time)return;
   while(!s.result){
     let hotspotBoundary = Infinity;
-    for (const spot of s.hotspots) {
-      const phase = hotspotPhase(spot,s.time);
+    for (const schedule of s.hotspots) {
+      advanceHotspotSchedule(schedule,s.time);
+      const phase = hotspotPhase(schedule,s.time);
       hotspotBoundary = Math.min(hotspotBoundary,phase.next);
-      if (phase.kind === 'active' && hotspotContact(s.head,s.head,spot) !== null) {
+      if (phase.kind === 'active' && hotspotContact(s.head,s.head,schedule.spot) !== null) {
         s.activeBoost = null;
         s.manualBoost = false;
         s.result={kind:'death',elapsed:s.time,position:copy(s.head),detail:'hotspot'};

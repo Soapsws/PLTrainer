@@ -64,3 +64,16 @@ test('map speed multiplier defaults to one and round-trips through map JSON', ()
     assert.throws(()=>validateRoom({...newRoom(),speedMultiplier}),/Speed multiplier/);
   }
 });
+
+
+test('legacy hotspot timers stay fixed and ranged timers round-trip through JSON', () => {
+  const fixed = {id:'fixed',x:8,y:8,radius:1,start:3,warning:1,active:.5,repeat:7};
+  const varied = {...fixed,id:'varied',start:{min:2,max:6.5},warning:{min:.85,max:1.35},
+    active:{min:.35,max:.65},repeat:{min:4.8,max:7.2}};
+  const map = validateRoom({...newRoom(),mode:'survival',hotspots:[fixed,varied]});
+  assert.deepEqual(map.hotspots,[fixed,varied]);
+  assert.deepEqual(validateRoom(JSON.parse(roomJSON(map))),map);
+  for (const invalid of [{...varied,start:{min:5,max:2}},{...varied,repeat:{min:1,max:5}}]) {
+    assert.throws(()=>validateRoom({...map,hotspots:[invalid]}),/ordered bounds/);
+  }
+});
