@@ -1,5 +1,6 @@
 import { arenaDotPitchWorldUnits as dotSpacing } from '../physics/world-units.ts';
 import type { Obstacle, Rect, RoomDefinition } from '../domain/model.ts';
+import { obstacleBounds, rectCenter, snakeSegmentLine } from '../domain/obstacles.ts';
 import type { Colors } from './colors.ts';
 import type { Transform } from './canvas.ts';
 
@@ -50,7 +51,8 @@ function paintEdge(ctx:CanvasRenderingContext2D, box:Rect, color:string, pixel:n
   if (pixel <= 1/7) {
     // Canvas shadow blur uses device pixels independently of the transform.
     ctx.shadowColor = '#176dff';
-    ctx.shadowBlur = blur*pixel*ctx.getTransform().a;
+    const transform = ctx.getTransform();
+    ctx.shadowBlur = blur*pixel*Math.hypot(transform.a,transform.b);
     ctx.strokeStyle = dashed ? '#306ecc6b' : '#478dffcc';
     ctx.lineWidth = core+pixel;
     ctx.strokeRect(x,y,width,height);
@@ -104,12 +106,48 @@ export function paintArena(ctx:CanvasRenderingContext2D, arena:RoomDefinition['a
 }
 
 export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Colors, t:Transform,
-  pixel:number, editor:boolean, selected:boolean) {
-  const {x,y,width,height} = wall;
+  pixel:number, editor:boolean, selected:boolean, displayMode:'snake'|'both'|'xray') {
+  const {x,y,width,height} = obstacleBounds(wall);
   const margin = 24*pixel;
   if (x+width < -t.ox/t.scale-margin || y+height < -t.oy/t.scale-margin ||
     x > (ctx.canvas.width-t.ox)/t.scale+margin || y > (ctx.canvas.height-t.oy)/t.scale+margin) return;
+  ctx.save();
+  if (wall.kind==='snake-segment') {
+    const [from,to] = snakeSegmentLine(wall);
+    ctx.beginPath();
+    ctx.moveTo(from.x,from.y);
+    ctx.lineTo(to.x,to.y);
+    ctx.lineCap = 'butt';
+    if (displayMode!=='xray') {
+      ctx.strokeStyle = colors.body;
+      ctx.lineWidth = wall.height;
+      ctx.stroke();
+    }
+    if (displayMode!=='snake') {
+      ctx.strokeStyle = colors.tracer;
+      ctx.lineWidth = 1/t.scale;
+      ctx.stroke();
+    }
+    if (editor && selected) {
+      ctx.strokeStyle = '#fff6a5';
+      ctx.lineWidth = pixel;
+      ctx.setLineDash([3*pixel,3*pixel]);
+      const center = rectCenter(wall);
+      ctx.translate(center.x,center.y);
+      ctx.rotate((wall.rotation ?? 0)*Math.PI/180);
+      ctx.strokeRect(-wall.width/2,-wall.height/2,wall.width,wall.height);
+    }
+    ctx.restore();
+    return;
+  }
+  if (wall.rotation) {
+    const center = rectCenter(wall);
+    ctx.translate(center.x,center.y);
+    ctx.rotate(wall.rotation*Math.PI/180);
+    ctx.translate(-center.x,-center.y);
+  }
   ctx.fillStyle = colors.wall;
-  ctx.fillRect(x,y,width,height);
+  ctx.fillRect(wall.x,wall.y,wall.width,wall.height);
   paintEdge(ctx,wall,colors.wallBorder,pixel,surfaceEdgeWidth('obstacle',pixel,editor,selected),editor ? 8 : 11,!wall.boostable);
+  ctx.restore();
 }

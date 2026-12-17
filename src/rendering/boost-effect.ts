@@ -100,7 +100,7 @@ function drawFlare(ctx:CanvasRenderingContext2D, from:Point, angle:number, lengt
 }
 
 export function paintBoostEffect(ctx:CanvasRenderingContext2D, run:SimulationState, pixel:number,
-  playerWidth:number, surfaceColor:string) {
+  playerWidth:number, surfaceColor:string, snakeColor=surfaceColor) {
   const effect = activeBoostEffect(run);
   if (!effect) return;
   const {head,time} = run;
@@ -111,14 +111,16 @@ export function paintBoostEffect(ctx:CanvasRenderingContext2D, run:SimulationSta
   const axis = span>0 ? {x:dx/span,y:dy/span} : {x:-heading.y,y:heading.x};
   const angle = Math.atan2(axis.y,axis.x);
   const pulse = 1+.12*Math.sin(time*36);
-  const palette = boostEffectPalette(surfaceColor);
+  const obstacle = kind==='obstacle' ? run.room.obstacles.find(wall=>wall.id===run.activeBoost?.id) : undefined;
+  const segment = obstacle?.kind==='snake-segment' ? obstacle : undefined;
+  const palette = boostEffectPalette(segment ? snakeColor : surfaceColor);
   const {surface,player,minimumFlareWidthPixels} = boostEffectStyle;
   const minimumWidth = minimumFlareWidthPixels*pixel;
 
   ctx.save();
   if (regime!=='dual-flare') drawArc(ctx,head,point,axis,span,pixel,time,palette);
   if (regime!=='arc') {
-    const stroke = surfaceEdgeWidth(kind,pixel);
+    const stroke = segment?.height ?? surfaceEdgeWidth(kind,pixel);
     const gapFraction = regime==='dual-flare' ? surface.nearGapFraction : surface.middleGapFraction;
     const length = Math.min(span*gapFraction,stroke*surface.lengthPerStroke*pulse);
     drawFlare(ctx,point,angle+Math.PI,length,Math.max(minimumWidth,stroke*surface.widthPerStroke)*pulse/2,palette);

@@ -1,9 +1,11 @@
 import type { Colors } from '../rendering/colors.ts';
+import { obstacleBounds, obstacleContains, obstacleEpsilon } from './obstacles.ts';
+import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Point = { x: number; y: number };
 export type Rect = Point & { width: number; height: number };
-export type Obstacle = Rect & { id: string; boostable: boolean };
+export type Obstacle = Rect & { id: string; boostable: boolean; kind?:'snake-segment'; rotation?:number };
 export const gameModes = ['freestyle','navigation','tracer','survival'] as const;
 export const maxTraceVertices = 500;
 export const maxHotspots = 100;
@@ -94,9 +96,9 @@ function validateTiming(value:unknown, label:string, minimum:number):HotspotTimi
   return bounds.min===bounds.max ? bounds.min : {min:bounds.min,max:bounds.max};
 }
 
-function rect(v: any, label: string, arena: {width:number;height:number}): asserts v is Rect {
+function rect(v: any, label: string, arena?: {width:number;height:number}): asserts v is Rect {
   if (!v || !finite(v.x) || !finite(v.y) || !finite(v.width) || !finite(v.height) || v.width <= 0 || v.height <= 0) throw new Error(`${label}: x/y must be finite and width/height positive`);
-  if (v.x < 0 || v.y < 0 || v.x+v.width > arena.width || v.y+v.height > arena.height) throw new Error(`${label}: outside arena`);
+  if (arena && (v.x < 0 || v.y < 0 || v.x+v.width > arena.width || v.y+v.height > arena.height)) throw new Error(`${label}: outside arena`);
 }
 export function validateRoom(value: unknown): RoomDefinition {
   const v = value as any;
@@ -140,8 +142,30 @@ export function validateRoom(value: unknown): RoomDefinition {
   if (spawn.x <= 0 || spawn.y <= 0 || spawn.x >= v.arena.width || spawn.y >= v.arena.height) throw new Error('Spawn must be inside arena');
   if (!Array.isArray(v.obstacles) || v.obstacles.length > 500) throw new Error('Obstacles must be an array of at most 500');
   const ids = new Set<string>();
-  v.obstacles.forEach((o:any,i:number)=> { rect(o,`Obstacle ${i+1}`,v.arena); const obstacle=o as Obstacle; if (typeof obstacle.id !== 'string' || !obstacle.id || ids.has(obstacle.id)) throw new Error(`Obstacle ${i+1}: id must be unique`); if (typeof obstacle.boostable !== 'boolean') throw new Error(`Obstacle ${i+1}: boostable must be boolean`); ids.add(obstacle.id); if (contains(obstacle,spawn)) throw new Error('Spawn overlaps an obstacle'); });
-  if (traceSpawn && v.obstacles.some((obstacle:Obstacle)=>contains(obstacle,traceSpawn))) {
+  const obstacles = (v.obstacles as Obstacle[]).map((obstacle,index):Obstacle=>{
+    const label = `Obstacle ${index+1}`;
+    rect(obstacle,label);
+    const {id,x,y,width,height,boostable,kind,rotation} = obstacle;
+    if (typeof id !== 'string' || !id || ids.has(id)) throw new Error(`${label}: id must be unique`);
+    if (typeof boostable !== 'boolean') throw new Error(`${label}: boostable must be boolean`);
+    if (kind!==undefined && kind!=='snake-segment') throw new Error(`${label}: unknown obstacle type`);
+    if (rotation!==undefined && !finite(rotation)) throw new Error(`${label}: rotation must be finite`);
+    if (kind==='snake-segment' && (height<minSnakeThickness || height>maxSnakeThickness)) {
+      throw new Error(`${label}: snake thickness must be ${minSnakeThickness}–${maxSnakeThickness} world units`);
+    }
+    const angle = rotation===undefined ? 0 : ((rotation%360)+360)%360;
+    const result = {id,x,y,width,height,boostable,...(kind && {kind}),...(angle && {rotation:angle})};
+    const bounds = obstacleBounds(result);
+    if (![bounds.x,bounds.y,bounds.width,bounds.height].every(finite) ||
+      bounds.x < -obstacleEpsilon || bounds.y < -obstacleEpsilon ||
+      bounds.x+bounds.width > v.arena.width+obstacleEpsilon || bounds.y+bounds.height > v.arena.height+obstacleEpsilon) {
+      throw new Error(`${label}: outside arena`);
+    }
+    ids.add(id);
+    if (obstacleContains(result,spawn)) throw new Error('Spawn overlaps an obstacle');
+    return result;
+  });
+  if (traceSpawn && obstacles.some(obstacle=>obstacleContains(obstacle,traceSpawn))) {
     throw new Error('Trace start overlaps an obstacle');
   }
   let hotspots:Hotspot[]|undefined;
@@ -174,7 +198,7 @@ export function validateRoom(value: unknown): RoomDefinition {
     for (const point of v.food) {
       if (!point || !finite(point.x) || !finite(point.y) || point.x <= 0 || point.y <= 0 ||
           point.x >= v.arena.width || point.y >= v.arena.height ||
-          v.obstacles.some((obstacle:Obstacle)=>contains(obstacle,point))) {
+          obstacles.some(obstacle=>obstacleContains(obstacle,point))) {
         throw new Error('Food must be inside the arena and outside obstacles');
       }
     }
@@ -189,7 +213,7 @@ export function validateRoom(value: unknown): RoomDefinition {
     speedMultiplier,
     arena: {width:v.arena.width,height:v.arena.height},
     spawn: {x:spawn.x,y:spawn.y,direction:spawn.direction},
-    obstacles: v.obstacles.map((o:Obstacle)=>({id:o.id,x:o.x,y:o.y,width:o.width,height:o.height,boostable:o.boostable})),
+    obstacles,
     ...(v.food === undefined ? {} : {food: v.food.map((point:Point)=>({x:point.x,y:point.y}))}),
     ...(v.mode === undefined ? {} : {mode}),
     ...(mode === 'tracer' ? {trace: v.trace.map(({x,y}:Point)=>({x,y})),traceDifficulty} : {}),

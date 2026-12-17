@@ -2,7 +2,8 @@ import {directionBetween,modeFor,roomGoal,vector,type Point,type RoomDefinition}
 import type {SimulationState} from '../simulation/engine.ts';
 import type {TraceRun} from '../simulation/trace-scoring.ts';
 import { sampleHead } from './head.ts';
-import { wallHandles } from './wall-handles.ts';
+import { rotationHandle, wallHandles } from './wall-handles.ts';
+import { obstacleCorners } from '../domain/obstacles.ts';
 import { defaultColors, type Colors } from './colors.ts';
 import { arenaBackdrop, paintArena, paintWall } from './arena.ts';
 import { paintBoostEffect } from './boost-effect.ts';
@@ -74,17 +75,21 @@ ctx.scale(t.scale,t.scale);
 const editor = Boolean(handlePixelSize);
 paintArena(ctx,room.arena,t,modePixel,editor,colors.wallBorder);
 if (modeFor(room)==='navigation' && room.goal) paintGoal(ctx,room.goal,modePixel,colors.endpoint);
-for (const wall of room.obstacles) paintWall(ctx,wall,colors,t,modePixel,editor,wall.id===selected);
+for (const wall of room.obstacles) paintWall(ctx,wall,colors,t,modePixel,editor,wall.id===selected,appearance?.displayMode ?? 'snake');
 const pastePreview = appearance?.editor?.pastePreview;
 if (editor && pastePreview) {
-  const {x,y,width,height} = pastePreview;
+  const [first,...corners] = obstacleCorners(pastePreview);
   ctx.save();
   ctx.fillStyle = '#a5beff28';
   ctx.strokeStyle = '#a5beff';
   ctx.lineWidth = 1.5*modePixel;
   ctx.setLineDash([5*modePixel,4*modePixel]);
-  ctx.fillRect(x,y,width,height);
-  ctx.strokeRect(x,y,width,height);
+  ctx.beginPath();
+  ctx.moveTo(first.x,first.y);
+  for (const corner of corners) ctx.lineTo(corner.x,corner.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
 }
 const traceReview = run?.result && run.trace;
@@ -106,8 +111,23 @@ if (handlePixelSize) {
       ctx.strokeStyle = color;
       ctx.strokeRect(center.x - half, center.y - half, 2 * half, 2 * half);
       ctx.fillStyle = color;
-      ctx.fillText(edge === 'left' || edge === 'right' ? '↔' : '↕', center.x, center.y);
+      ctx.save();
+      ctx.translate(center.x,center.y);
+      ctx.rotate(('rotation' in rectangle ? Number(rectangle.rotation ?? 0) : 0)*Math.PI/180);
+      ctx.fillText(edge === 'left' || edge === 'right' ? '↔' : '↕',0,0);
+      ctx.restore();
     }
+  }
+  if (selectedWall) {
+    const center = rotationHandle(selectedWall,pixel);
+    ctx.beginPath();
+    ctx.arc(center.x,center.y,9*pixel,0,2*Math.PI);
+    ctx.fillStyle = '#142831';
+    ctx.fill();
+    ctx.strokeStyle = '#fff6a5';
+    ctx.stroke();
+    ctx.fillStyle = '#fff6a5';
+    ctx.fillText('↻',center.x,center.y);
   }
 }
 paintFood(ctx,t,room.food,run);
@@ -144,7 +164,7 @@ if (run) {
     ctx.stroke(centerline);
     drawHead(ctx, run.body, width);
   }
-  paintBoostEffect(ctx,run,modePixel,width,colors.wallBorder);
+  paintBoostEffect(ctx,run,modePixel,width,colors.wallBorder,colors.body);
   if (appearance && appearance.displayMode !== 'snake') {
     ctx.strokeStyle = colors.tracer;
     ctx.lineWidth = (appearance.displayMode === 'both' ? 1.5 : 1) / t.scale;

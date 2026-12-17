@@ -1,7 +1,8 @@
 import { contains, hotspotBounds, insideArena, maxHotspots, modeFor, roomGoal, vector, type Hotspot, type Obstacle, type Point, type RoomDefinition } from '../domain/model.ts';
 import { segmentRectFraction } from '../physics/geometry.ts';
+import { fitObstacle, obstacleContains } from '../domain/obstacles.ts';
 
-export type WallCopy = Pick<Obstacle,'width'|'height'|'boostable'>;
+export type WallCopy = Omit<Obstacle,'x'|'y'|'id'>;
 export type HotspotCopy = Omit<Hotspot,'id'|'x'|'y'>;
 
 export function hotspotAt(room:RoomDefinition, point:Point, worldPerPixel:number) {
@@ -15,7 +16,7 @@ export function hotspotAt(room:RoomDefinition, point:Point, worldPerPixel:number
 }
 
 export function isEmptyPastePoint(room:RoomDefinition, point:Point, worldPerPixel:number) {
-  if (!insideArena(point,room.arena) || room.obstacles.some(wall=>contains(wall,point))) return false;
+  if (!insideArena(point,room.arena) || room.obstacles.some(wall=>obstacleContains(wall,point,true))) return false;
   if (room.food?.some(food=>Math.hypot(food.x-point.x,food.y-point.y)<=Math.max(.135,5*worldPerPixel))) return false;
 
   const mode = modeFor(room);
@@ -38,13 +39,12 @@ export function isEmptyPastePoint(room:RoomDefinition, point:Point, worldPerPixe
 export function wallPasteAt(room:RoomDefinition, wall:WallCopy, point:Point) {
   const {width,height} = wall;
   if (!insideArena(point,room.arena) || !Number.isFinite(width) || !Number.isFinite(height) || width<=0 || height<=0 ||
-      width>room.arena.width || height>room.arena.height || room.obstacles.length>=500) return null;
-  const x = Math.max(0,Math.min(room.arena.width-width,point.x-width/2));
-  const y = Math.max(0,Math.min(room.arena.height-height,point.y-height/2));
-  const placement = {...wall,x,y};
+      room.obstacles.length>=500) return null;
+  const placement = fitObstacle({...wall,x:point.x-width/2,y:point.y-height/2},room.arena);
+  if (!placement) return null;
   const traceStart = modeFor(room)==='tracer' ? room.trace?.[0] : undefined;
-  if (contains(placement,room.spawn) || (traceStart && contains(placement,traceStart)) ||
-      room.food?.some(food=>contains(placement,food))) return null;
+  if (obstacleContains(placement,room.spawn) || (traceStart && obstacleContains(placement,traceStart)) ||
+      room.food?.some(food=>obstacleContains(placement,food))) return null;
   return placement;
 }
 

@@ -1,4 +1,5 @@
-import {contains,type Point,type RoomDefinition} from '../domain/model.ts';
+import {type Point,type RoomDefinition} from '../domain/model.ts';
+import { obstacleContains } from '../domain/obstacles.ts';
 
 export function pointInArena(point:Point, arena:{width:number;height:number}):Point {
   const insetX = Math.min(.0001,arena.width/2);
@@ -38,6 +39,6 @@ export function moveTraceCorner(points:Point[], index:number, target:Point):Poin
 
 export function moveTraceStart(points:Point[], target:Point, room:Pick<RoomDefinition,'arena'|'obstacles'>):Point[] {
   const start = pointInArena(target,room.arena);
-  if (!points.length || room.obstacles.some(wall=>contains(wall,start))) return points;
+  if (!points.length || room.obstacles.some(wall=>obstacleContains(wall,start))) return points;
   return moveTraceCorner(points,0,start);
 }

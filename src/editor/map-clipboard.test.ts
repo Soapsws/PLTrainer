@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { maxHotspots, newRoom } from '../domain/model.ts';
+import { maxHotspots, newRoom, roomJSON, validateRoom } from '../domain/model.ts';
+import { obstacleBounds, rectCenter } from '../domain/obstacles.ts';
+import { resizeObstacle } from '../rendering/wall-handles.ts';
 import { hotspotAt, hotspotPasteAt, isEmptyPastePoint, wallPasteAt } from './map-clipboard.ts';
 
 test('wall paste targets exclude components, including a trace segment and hotspot footprint',()=>{
@@ -24,6 +26,22 @@ test('pasted walls preserve size and boostability, fit at the edge, and leave sp
   assert.deepEqual(wallPasteAt(room,wall,{x:.1,y:27.9}),{...wall,x:0,y:25});
   assert.equal(wallPasteAt(room,wall,{x:6,y:14}),null);
   assert.equal(wallPasteAt(room,{...wall,width:41},{x:20,y:10}),null);
+});
+
+test('a rotated snake segment can be pasted at the arena edge, resized, and round-tripped',()=>{
+  const room = newRoom();
+  const shape = {width:4,height:.16,boostable:true,rotation:90,kind:'snake-segment' as const};
+  const placed = wallPasteAt(room,shape,{x:.02,y:1});
+  assert.ok(placed);
+  assert.ok(Math.abs(obstacleBounds(placed).y)<1e-10);
+  const segment = {...placed,id:'snake'};
+  const next = {...segment,...resizeObstacle(segment,'right',{x:0,y:2},room.arena)};
+  assert.equal(next.width,6);
+  assert.ok(Math.abs(rectCenter(next).y-rectCenter(segment).y-1)<1e-10);
+  assert.equal(next.height,shape.height);
+  const saved = validateRoom(JSON.parse(roomJSON({...room,obstacles:[next]})));
+  assert.deepEqual(saved.obstacles,[next]);
+  assert.throws(()=>validateRoom({...saved,obstacles:[{...next,height:.2}]}),/snake thickness/);
 });
 
 test('hotspots can be selected across their footprint and near their resize handles',()=>{

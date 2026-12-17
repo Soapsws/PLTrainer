@@ -3,6 +3,7 @@ import { firstCollision, sourceAt } from './geometry.ts';
 import type { CornerEligibility, PhysicsProfile } from './profile.ts';
 import { growWithTravel, resolveCardinalTurn, tailTravelAfterGrowth } from './shared-rules.ts';
 import { clientCoordinatesPerWorldUnit } from './world-units.ts';
+import { lengthForScore, thicknessForLength } from './snake-size.ts';
 
 // These rules preserve the trainer's pre-split behavior. The rubbing fit
 // does not validate food, growth, turn timing, or the rendered camera.
@@ -16,15 +17,6 @@ const provisionalFood = {
   comboCap:255,
   decay:1,
   speedPerComboUnit:.006,
-};
-
-const provisionalGrowth = {
-  minimumTargetLength:2,
-  lengthPerPickup:.3,
-  scorePerGrowthIncrement:10,
-  spawnWidthClient:2.5,
-  widthPerClientLength:.001,
-  maximumWidthClient:8,
 };
 
 const provisionalCamera = {
@@ -45,9 +37,10 @@ const provisionalTiming = {
 };
 
 const parallelWithinSegment:CornerEligibility = (head,a,b,heading) => {
-  const horizontal = a.y===b.y;
-  if (horizontal !== (heading==='left' || heading==='right')) return false;
+  const horizontal = heading==='left' || heading==='right';
   const [position,start,end] = horizontal ? [head.x,a.x,b.x] : [head.y,a.y,b.y];
+  const perpendicular = horizontal ? Math.abs(b.y-a.y) : Math.abs(b.x-a.x);
+  if (start===end || Math.abs(end-start)+1e-12<perpendicular) return false;
   return position >= Math.min(start,end) && position <= Math.max(start,end);
 };
 
@@ -74,12 +67,8 @@ export const calibratedProfile:PhysicsProfile = {
     sourceAt,
   },
   growth:{
-    lengthForScore:score=>provisionalGrowth.minimumTargetLength+score/provisionalGrowth.scorePerGrowthIncrement*provisionalGrowth.lengthPerPickup,
-    thicknessForLength:length=>{
-      const g = provisionalGrowth;
-      const addedLengthClient = (length-g.minimumTargetLength)*clientCoordinatesPerWorldUnit;
-      return Math.min(g.maximumWidthClient,g.spawnWidthClient+addedLengthClient*g.widthPerClientLength)/clientCoordinatesPerWorldUnit;
-    },
+    lengthForScore,
+    thicknessForLength,
     lengthAfterTravel:growWithTravel,
     tailTravelAfter:tailTravelAfterGrowth,
   },

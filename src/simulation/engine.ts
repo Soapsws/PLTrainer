@@ -1,4 +1,5 @@
-import {cloneRoom, contains, directionBetween, modeFor, roomGoal, validateLatency, validateRoom, validateSpeedMultiplier, validateStartingScore, vector, type GameMode, type Direction, type Point, type RoomDefinition} from '../domain/model.ts';
+import {cloneRoom, directionBetween, modeFor, roomGoal, validateLatency, validateRoom, validateSpeedMultiplier, validateStartingScore, vector, type GameMode, type Direction, type Point, type RoomDefinition} from '../domain/model.ts';
+import { obstacleContains } from '../domain/obstacles.ts';
 import {calibratedProfile} from '../physics/calibrated-profile.ts';
 import type {BoostSource, Hit, PhysicsProfile} from '../physics/profile.ts';
 import type {RubbingState} from '../physics/calibrated-rubbing.ts';
@@ -32,7 +33,7 @@ export function findBoostSurface(s:SimulationState, distance=s.profile.boost.dis
 function validateSpawn(room:RoomDefinition, head:Point) {
   const {width,height} = room.arena;
   if (head.x<=0 || head.x>=width || head.y<=0 || head.y>=height ||
-      room.obstacles.some(obstacle=>contains(obstacle,head))) {
+      room.obstacles.some(obstacle=>obstacleContains(obstacle,head))) {
     throw new Error('Spawn must be inside the arena and outside obstacles.');
   }
 }

@@ -2,7 +2,9 @@ let startupError='';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
 import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
-import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
+import { resizeObstacle, resizeWallEdge, rotationHandle, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
+import { fitObstacle, obstacleContains, rectCenter } from './domain/obstacles.ts';
+import { minSnakeThickness, maxSnakeThickness } from './physics/snake-size.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
 import {recordDraft,startHistory,undoDraft} from './editor/history.ts';
@@ -327,9 +329,12 @@ function Appearance({room,colors,onChange,onClose}:{
   useEffect(()=>{ref.current?.showModal()},[]);
   const mode = modeFor(room);
   const fields: [keyof Colors,string][] = [['body','Line body']];
-  if (mode==='tracer') fields.push(['tracer','X-Ray line'],['tracerHead','X-Ray head']);
-  if (room.obstacles.length) fields.push(['wall','Wall']);
-  fields.push(['wallBorder',room.obstacles.length ? 'Wall border' : 'Arena border']);
+  if (mode==='tracer' || room.obstacles.some(wall=>wall.kind==='snake-segment')) {
+    fields.push(['tracer','X-Ray line'],['tracerHead','X-Ray head']);
+  }
+  const hasWalls = room.obstacles.some(wall=>!wall.kind);
+  if (hasWalls) fields.push(['wall','Wall']);
+  fields.push(['wallBorder',hasWalls ? 'Wall border' : 'Arena border']);
   if ((mode==='navigation' && room.goal) || (mode==='tracer' && (room.trace?.length ?? 0)>=2)) {
     fields.push(['endpoint','Endpoint']);
   }
@@ -459,7 +464,7 @@ function MapDialog({map,kind,onClose,onDelete,onDownload}:{
 
 type EditorDrag =
   | {kind:'wall-edge'; edge:WallEdge; start:Point; original:Obstacle}
-  | {kind:'wall-move'|'wall-corner'; start:Point; original:Obstacle}
+  | {kind:'wall-move'|'wall-corner'|'wall-rotate'; start:Point; original:Obstacle}
   | {kind:'goal-move'; start:Point; original:Rect}
   | {kind:'goal-edge'; edge:WallEdge; start:Point; original:Rect}
   | {kind:'spawn'; start:Point; original:Point}
@@ -474,8 +479,10 @@ function nearBottomRight(rect: Rect, point: Point, worldPerPixel: number) {
   return Math.hypot(point.x - rect.x - rect.width, point.y - rect.y - rect.height) < 10 * worldPerPixel;
 }
 
-function wallResizeCursor(edge: WallEdge) {
-  return edge === 'left' || edge === 'right' ? 'ew-resize' : 'ns-resize';
+function wallResizeCursor(edge:WallEdge, rotation=0) {
+  const angle = rotation+(edge==='left' || edge==='right' ? 0 : 90);
+  const octant = ((Math.round(angle/45)%4)+4)%4;
+  return ['ew-resize','nwse-resize','ns-resize','nesw-resize'][octant];
 }
 
 function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
@@ -506,10 +513,13 @@ function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
 
 type StartTraceRecording = (draft:RoomDefinition, apply:(points:Point[])=>void)=>void;
 type MapClipboardItem = {kind:'wall';data:WallCopy} | {kind:'hotspot';data:HotspotCopy};
+const componentName = (item:MapClipboardItem) => item.kind==='wall' && item.data.kind==='snake-segment'
+  ? 'snake segment' : item.kind;
 type ComponentMenu = {client:Point} & ({kind:'copy';item:MapClipboardItem} | {kind:'paste';point:Point});
 
-function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
-  stored:StoredRoom;colors:Colors;onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
+function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
+  stored:StoredRoom;colors:Colors;displayMode:SnakeDisplayMode;
+  onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
 }) {
   const [history,setHistory] = useState(()=>startHistory(stored.definition));
   const {draft,json:draftJSON} = history.present;
@@ -528,6 +538,29 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     return recordDraft(previous,next,group);
   });
   const selected = draft.obstacles.find(wall=>wall.id===sel);
+  const selectedIsSegment = selected?.kind==='snake-segment';
+  const addWall = (kind?:Obstacle['kind']) => {
+    if (draft.obstacles.length>=500) return;
+    const id = crypto.randomUUID();
+    change(room=>{
+      const {width,height} = room.arena;
+      const box = kind==='snake-segment'
+        ? {width:Math.min(4,width),height:minSnakeThickness}
+        : {width:Math.min(2,width),height:Math.min(4,height)};
+      const wall = fitObstacle({id,boostable:true,kind,...box,x:(width-box.width)/2,y:(height-box.height)/2},room.arena);
+      if (wall) room.obstacles.push(wall);
+    });
+    setComponentMenu(null);
+    tools.selectHotspot('');
+    setSel(id);
+    setGoalSelected(false);
+  };
+  const editSelectedWall = (edit:(wall:Obstacle)=>Obstacle) => change(room=>{
+    const index = room.obstacles.findIndex(wall=>wall.id===sel);
+    if (index<0) return;
+    const next = edit(room.obstacles[index]);
+    room.obstacles[index] = fitObstacle(next,room.arena) ?? next;
+  });
   const setNum = (scope:'arena'|'obstacle',key:string,value:number) => change(room=>{
     const target = scope==='arena' ? room.arena : room.obstacles.find(wall=>wall.id===sel);
     if (target) Object.assign(target,{[key]:value});
@@ -545,7 +578,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
   const wallPlacement = pastePoint && copiedItem?.kind==='wall' ? wallPasteAt(draft,copiedItem.data,pastePoint) : null;
   const hotspotPlacement = pastePoint && copiedItem?.kind==='hotspot' ? hotspotPasteAt(draft,copiedItem.data,pastePoint) : null;
   const pastePreview = hotspotPlacement ? hotspotBounds(hotspotPlacement) : wallPlacement;
-  const wallAt = (point:Point) => [...draft.obstacles].reverse().find(wall=>containsPoint(wall,point));
+  const wallAt = (point:Point) => [...draft.obstacles].reverse().find(wall=>obstacleContains(wall,point,true));
   const openComponentMenu = (point:Point, worldPerPixel:number, client:Point) => {
     if (gameMode==='navigation' && goal && (containsPoint(goal,point) || wallHandleAt(goal,point,worldPerPixel))) {
       setComponentMenu(null);
@@ -564,8 +597,8 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     if (wall) {
       setSel(wall.id);
       tools.selectHotspot('');
-      const {width,height,boostable} = wall;
-      setComponentMenu({kind:'copy',item:{kind:'wall',data:{width,height,boostable}},client});
+      const {width,height,boostable,rotation,kind} = wall;
+      setComponentMenu({kind:'copy',item:{kind:'wall',data:{width,height,boostable,rotation,kind}},client});
     } else if (copiedItem && (copiedItem.kind==='wall' || gameMode==='survival') && isEmptyPastePoint(draft,point,worldPerPixel)) {
       setSel(null);
       tools.selectHotspot('');
@@ -682,6 +715,8 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     }
 
     const onSpawn = Math.hypot(point.x-spawn.x,point.y-spawn.y) < 12*worldPerPixel;
+    const rotate = selected && rotationHandle(selected,worldPerPixel);
+    const onRotate = rotate && Math.hypot(point.x-rotate.x,point.y-rotate.y)<=10*worldPerPixel;
     const edge = selected && wallHandleAt(selected, point, worldPerPixel);
     const goalEdge = goal && wallHandleAt(goal,point,worldPerPixel);
     if (kind === 'down') {
@@ -694,6 +729,10 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
         setSel(null);
         return 'move';
       }
+      if (onRotate && selected) {
+        drag.current = {kind:'wall-rotate',start,original:{...selected}};
+        return 'grabbing';
+      }
       if (goal && (goalEdge || containsPoint(goal,point))) {
         setGoalSelected(gameMode==='navigation');
         drag.current = goalEdge
@@ -704,12 +743,12 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
       }
       if (edge && selected) {
         drag.current = {kind:'wall-edge', edge, start, original:{...selected}};
-        return wallResizeCursor(edge);
+        return wallResizeCursor(edge,selected.rotation);
       }
       const wall = wallAt(point);
       if (wall) {
         setSel(wall.id);
-        const corner = nearBottomRight(wall, point, worldPerPixel);
+        const corner = !wall.rotation && !wall.kind && nearBottomRight(wall,point,worldPerPixel);
         drag.current = {kind:corner ? 'wall-corner' : 'wall-move', start, original:{...wall}};
         return corner ? 'nwse-resize' : 'move';
       }
@@ -724,8 +763,9 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     const active = drag.current;
     if (!active) {
       if (gameMode==='tracer' && onSpawn) return 'move';
-      const resizeEdge = goalEdge || edge;
-      return resizeEdge ? wallResizeCursor(resizeEdge) : undefined;
+      if (onRotate) return 'grab';
+      if (goalEdge) return wallResizeCursor(goalEdge);
+      return edge ? wallResizeCursor(edge,selected?.rotation) : undefined;
     }
     const {start, original} = active;
     const delta = {x: point.x - start.x, y: point.y - start.y};
@@ -733,20 +773,30 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
       switch (active.kind) {
         case 'wall-edge': {
           const wall = room.obstacles.find(wall => wall.id === active.original.id);
-          if (wall) Object.assign(wall, resizeWallEdge(active.original, active.edge, delta, room.arena));
+          if (wall) Object.assign(wall, resizeObstacle(active.original, active.edge, delta, room.arena));
           break;
         }
+        case 'wall-rotate':
         case 'wall-move':
         case 'wall-corner': {
           const wall = room.obstacles.find(wall => wall.id === active.original.id);
           if (!wall) break;
-          if (active.kind === 'wall-move') {
-            wall.x = active.original.x + delta.x;
-            wall.y = active.original.y + delta.y;
+          const next = {...active.original};
+          if (active.kind === 'wall-rotate') {
+            const center = rectCenter(active.original);
+            const angle = (p:Point) => Math.atan2(p.y-center.y,p.x-center.x);
+            if (Math.hypot(point.x-center.x,point.y-center.y)<=worldPerPixel) break;
+            const degrees = (angle(point)-angle(start))*180/Math.PI+(next.rotation ?? 0);
+            next.rotation = (Math.round(degrees)%360+360)%360;
+          } else if (active.kind === 'wall-move') {
+            next.x += delta.x;
+            next.y += delta.y;
           } else {
-            wall.width = Math.max(.1, active.original.width + delta.x);
-            wall.height = Math.max(.1, active.original.height + delta.y);
+            next.width = Math.max(.1,Math.min(room.arena.width-next.x,next.width+delta.x));
+            next.height = Math.max(.1,Math.min(room.arena.height-next.y,next.height+delta.y));
           }
+          const fitted = fitObstacle(next,room.arena);
+          if (fitted) Object.assign(wall,fitted);
           break;
         }
         case 'goal-edge':
@@ -770,7 +820,9 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
         }
       }
     },group);
-    if (active.kind === 'wall-edge' || active.kind === 'goal-edge') return wallResizeCursor(active.edge);
+    if (active.kind === 'wall-edge') return wallResizeCursor(active.edge,active.original.rotation);
+    if (active.kind === 'goal-edge') return wallResizeCursor(active.edge);
+    if (active.kind === 'wall-rotate') return 'grabbing';
     return active.kind === 'wall-corner' ? 'nwse-resize' : 'move';
   };
   const deleteWall = () => {
@@ -844,22 +896,24 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
     {error && <p className="error editor-error" role="alert">{error}</p>}
     <div className="editor-main">
       <section className="map-panel">
-        <CanvasView room={draft} colors={colors} selected={sel} allowNavigation
+        <CanvasView room={draft} colors={colors} displayMode={displayMode} selected={sel} allowNavigation
           editorOverlay={{...tools.overlay,pastePreview,goalSelected}}
           onPointer={mode==='visual' ? onPointer : undefined}
           onMapClick={mode==='visual' ? openComponentMenu : undefined}/>
         <div className="map-caption">
           <span aria-live="polite">{mode==='visual' && copiedItem && (copiedItem.kind==='wall' || gameMode==='survival') ?
-            `Copied ${copiedItem.kind}. Click empty space to place a copy.` :
+            `Copied ${componentName(copiedItem)}. Click empty space to place a copy.` :
             'Scroll to zoom · drag empty space to pan'}</span>
         </div>
       </section>
       {mode==='visual' && componentMenu && <div className="component-menu" ref={componentMenuRef} role="group" aria-label="Map component actions"
         style={{left:`clamp(4px, ${componentMenu.client.x+5}px, calc(100vw - 132px))`,
           top:`clamp(4px, ${componentMenu.client.y+5}px, calc(100vh - 50px))`}}>
-        {componentMenu.kind==='copy' ? button(`Copy ${componentMenu.item.kind}`,copyComponent) :
+        {componentMenu.kind==='copy' ? button(`Copy ${componentName(componentMenu.item)}`,copyComponent) :
           <button type="button" disabled={!pastePreview} onClick={pasteComponent}
-            title={pastePreview ? undefined : `The copied ${copiedItem?.kind} cannot be placed here.`}>Paste {copiedItem?.kind}</button>}
+            title={pastePreview ? undefined : 'The copied component cannot be placed here.'}>
+            Paste {copiedItem && componentName(copiedItem)}
+          </button>}
       </div>}
       <aside className="inspector">
         <div className="tabs">{button('Visual',beginVisual,mode==='visual'?'active':'')}{button('JSON',beginJSON,mode==='json'?'active':'')}</div>
@@ -926,20 +980,27 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
             }))}
           </>}
           <h3>Walls</h3>
-          {button('Add wall',()=>{
-            const id=crypto.randomUUID();
-            change(r=>r.obstacles.push({id,x:Math.max(1,r.arena.width/2-1),y:Math.max(1,r.arena.height/2-2),width:2,height:4,boostable:true}));
-            setComponentMenu(null);
-            tools.selectHotspot('');
-            setSel(id);
-            setGoalSelected(false);
-          },'primary')}
+          <div className="actions">
+            {button('Add wall',()=>addWall(),'primary')}
+            <button type="button" disabled={draft.arena.height<minSnakeThickness} onClick={()=>addWall('snake-segment')}>
+              Add snake segment
+            </button>
+          </div>
           {selected&&<div className="selected">
-            <h4>Selected wall</h4>
-            <RectFields value={selected} onChange={(k,n)=>setNum('obstacle',k,n)}/>
-            <label className="check"><input type="checkbox" checked={selected.boostable} onChange={e=>change(r=>{r.obstacles.find(o=>o.id===sel)!.boostable=e.target.checked})}/> Boostable edges</label>
+            <h4>{selectedIsSegment ? 'Selected snake segment' : 'Selected wall'}</h4>
+            <RectFields value={selected} snakeSegment={selectedIsSegment} onChange={(k,n)=>{
+              if (selectedIsSegment && k==='height') editSelectedWall(wall=>{
+                const height = Math.max(minSnakeThickness,Math.min(maxSnakeThickness,n));
+                return {...wall,height,y:wall.y+(wall.height-height)/2};
+              });
+              else setNum('obstacle',k,n);
+            }}/>
+            <label>Rotation (°)<input type="number" step="any" value={selected.rotation ?? 0}
+              onChange={e=>editSelectedWall(wall=>({...wall,rotation:Number(e.target.value)}))}/></label>
+            <label className="check"><input type="checkbox" checked={selected.boostable} onChange={e=>change(r=>{r.obstacles.find(o=>o.id===sel)!.boostable=e.target.checked})}/>
+              {selectedIsSegment ? 'Boostable centerline' : 'Boostable edges'}</label>
             <button type="button" aria-keyshortcuts="Backspace" onClick={deleteWall}>
-              Delete wall <em>(Backspace)</em>
+              Delete {selectedIsSegment ? 'snake segment' : 'wall'} <em>(Backspace)</em>
             </button>
           </div>}
         </>}
@@ -964,7 +1025,16 @@ function SpawnFields({value,onChange}:{
     </select></label>
   </>;
 }
-function RectFields({value,onChange}:{value:Rect;onChange:(k:keyof Rect,n:number)=>void}){return <div className="field-grid">{(['x','y','width','height'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={value[k]} onChange={e=>onChange(k,Number(e.target.value))}/></label>)}</div>}
+function RectFields({value,onChange,snakeSegment=false}:{value:Rect;onChange:(k:keyof Rect,n:number)=>void;snakeSegment?:boolean}) {
+  const labels = snakeSegment ? {x:'x',y:'y',width:'Length',height:'Thickness'} : {x:'x',y:'y',width:'width',height:'height'};
+  return <div className="field-grid">{(['x','y','width','height'] as const).map(k=>{
+    const thickness = snakeSegment && k==='height';
+    return <label key={k}>{labels[k]}{thickness && <> ({value.height.toFixed(3)} units)</>}
+      <input type={thickness ? 'range' : 'number'} step={thickness ? .001 : 'any'}
+      min={thickness ? minSnakeThickness : undefined} max={thickness ? maxSnakeThickness : undefined}
+      value={value[k]} onChange={e=>onChange(k,Number(e.target.value))}/></label>;
+  })}</div>;
+}
 const turnSampleLimit = 20;
 type FrameDiagnostics = {fps:number|null; turnDelaysMs:number[]};
 
@@ -1258,17 +1328,18 @@ useEffect(()=>{
 },[playing,run]);
 useEffect(()=>{
   const key = (e:KeyboardEvent) => {
-    if (!playing || modal || !run) return;
+    if (modal) return;
     const target = e.target as HTMLElement;
     if (target.closest('input,textarea,select,[contenteditable=true]')) return;
+    if ((playing || screen==='editor') && e.code==='KeyX' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      if (!e.repeat) setDisplayMode(nextDisplayMode);
+      return;
+    }
+    if (!playing || !run) return;
     if (recording && !run.result && e.code==='Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       if (!e.repeat) finishRecording(e.timeStamp);
-      return;
-    }
-    if (e.code==='KeyX' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();
-      if (!e.repeat) setDisplayMode(nextDisplayMode);
       return;
     }
     if (e.code==='KeyI' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -1302,7 +1373,7 @@ useEffect(()=>{
   };
   window.addEventListener('keydown',key);
   return ()=>window.removeEventListener('keydown',key);
-},[playing,modal,run,recording,chosen]);
+},[playing,modal,run,recording,chosen,screen]);
 const importRoom=(text:string)=>{try{const r=makeStored(validateRoom(JSON.parse(text))),next=[...rooms,r];if(save(next)){setSelectedId(r.id);setModal(null);setImportText('');setMessage('Map imported')}}catch(e){setMessage((e as Error).message)}};const actionMap = rooms.find(map=>map.id===actionMapId);
 const openMapDialog = (map:StoredRoom, kind:'json'|'delete'|'settings') => {
   setActionMapId(map.id);
@@ -1452,7 +1523,7 @@ return <>
       }
     }}/>}
   {screen==='editor' && chosen && <div hidden={recording!==null}>
-    <Editor key={chosen.id} stored={chosen} colors={colors} onRecordTrace={startRecording}
+    <Editor key={chosen.id} stored={chosen} colors={colors} displayMode={displayMode} onRecordTrace={startRecording}
       onSave={definition=>{
         if (saveDefinition(chosen,definition)) {
           setScreen(modeFor(chosen.definition)===modeFor(definition) ? returnScreen : 'home');

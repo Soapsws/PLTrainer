@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {calibratedProfile} from '../physics/calibrated-profile.ts';import { advanceTo, createRun as createJitteredRun, findBoostSurface, queueDirection, queueManualBoost } from './engine.ts';
 import { updateFoodTick } from './body-state.ts';
 import { createRunWithoutJitter as createRun } from './run-test-fixtures.ts';
+import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
 const room=()=>{const r=newRoom();r.obstacles=[];r.goal=null;r.spawn={x:10,y:10,direction:'right'};return r};
 test('a long gap between frames allows steering afterward if the run survives', () => {
   const s = createRun(room());
@@ -213,6 +214,41 @@ test('swept thin goal and obstacle',()=>{const r=room();r.goal={x:11,y:9,width:.
 test('boost only from boostable surface',()=>{const r=room();r.obstacles=[{id:'rail',x:10,y:10.15,width:8,height:.3,boostable:true}];const a=createRun({...r,startingScore:95},calibratedProfile);advanceTo(a,.5);assert.ok(a.speed>calibratedProfile.movement.baseSpeed);r.obstacles[0].boostable=false;const b=createRun({...r,startingScore:95},calibratedProfile);advanceTo(b,.5);assert.equal(b.speed,calibratedProfile.movement.baseSpeed)});
 test('injected timing profile changes execution time',()=>{const p={...calibratedProfile,timing:{...calibratedProfile.timing,scheduleInput:(t:number)=>t+.4}};const s=createRun({...room(),startingScore:95,latencyMs:100},p);queueDirection(s,'down',.2);advanceTo(s,.3);assert.equal(s.direction,'right');advanceTo(s,.7);assert.equal(s.direction,'down')});
 test('point head passes with visible body overlap until centerline reaches solid obstacle',()=>{const r=room();r.obstacles=[{id:'near',x:11,y:10.02,width:1,height:2,boostable:false}];const s=createRun({...r,startingScore:95});advanceTo(s,1);assert.equal(s.result,null);assert.ok(s.head.x>11)});
+test('rotated snake segments collide at their centerline at high speed regardless of thickness',()=>{
+  for (const height of [minSnakeThickness,maxSnakeThickness]) {
+    const map = room();
+    map.speedMultiplier = 20;
+    map.obstacles = [{id:'rail',kind:'snake-segment',rotation:45,x:9.06,y:10-height/2,width:2,height,boostable:false}];
+    const run = createRun(map);
+    advanceTo(run,1/240);
+    assert.equal(run.result?.detail,'rail');
+    assert.ok(Math.abs(run.head.x-10.06)<1e-10);
+    assert.deepEqual(run.result?.position,run.head);
+
+    // The spawn and head can be within the visible stroke on a parallel pass.
+    map.obstacles[0] = {...map.obstacles[0],rotation:0,y:10-height/4};
+    const pass = createRun(map);
+    advanceTo(pass,.1);
+    assert.equal(pass.result,null);
+    assert.ok(pass.head.x>11);
+  }
+});
+test('a rotated solid wall collides with its near edge',()=>{
+  const map = room();
+  map.obstacles = [{id:'wall',rotation:45,x:11,y:9,width:2,height:2,boostable:false}];
+  const run = createRun(map);
+  advanceTo(run,2);
+  assert.equal(run.result?.detail,'wall');
+  assert.ok(Math.abs(run.head.x-(12-Math.SQRT2))<1e-10);
+});
+test('boost samples a rotated snake segment at the cardinal crossing of its centerline',()=>{
+  const map = room();
+  map.obstacles = [{id:'rail',kind:'snake-segment',rotation:30,x:8,y:10.5,width:4,height:.16,boostable:true}];
+  const run = createRun(map);
+  assert.equal(run.activeBoost?.id,'rail');
+  assert.equal(run.activeBoost?.point.x,10);
+  assert.ok(Math.abs(run.activeBoost!.point.y-10.58)<1e-10);
+});
 test('death position and marker coordinate are the exact obstacle boundary crossing',()=>{const r=room();r.obstacles=[{id:'wall',x:11,y:9,width:.001,height:2,boostable:false}];const s=createRun({...r,startingScore:95});advanceTo(s,1);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-11)<1e-10);assert.deepEqual(s.result?.position,s.head)});
 test('room boundary is hit at the actual boundary, independent of zoom and thickness',()=>{const r=room();r.arena.width=12;const p={...calibratedProfile,growth:{...calibratedProfile.growth,thicknessForLength:()=>4},camera:{...calibratedProfile.camera,scaleForLength:()=>100}};const s=createRun({...r,startingScore:95},p);advanceTo(s,2);assert.equal(s.result?.kind,'death');assert.ok(Math.abs(s.head.x-12)<1e-10)});
 test('self crossing hits the older body centerline but close parallel movement survives',()=>{const r=room();r.spawn.x=30;const s=createRun({...r,startingScore:600});s.body=[{x:10,y:10},{x:10,y:7},{x:12,y:7},{x:12,y:12},{x:8,y:12},{x:8,y:10}];s.head={x:10,y:10};s.direction='right';advanceTo(s,1.5);assert.equal(s.result?.kind,'death');assert.equal(s.result?.detail,'self');assert.ok(Math.abs(s.head.x-12)<1e-10);

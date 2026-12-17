@@ -1,4 +1,5 @@
 import type { Direction, Obstacle, Point, Rect } from '../domain/model.ts';
+import { obstacleCorners, obstacleEpsilon, obstacleLocal, rectCenter, snakeSegmentLine } from '../domain/obstacles.ts';
 import type { BoostSource, CornerEligibility, Hit, Motion } from './profile.ts';
 
 /** First inclusive intersection of a point's swept segment with a solid rectangle. */
@@ -10,12 +11,6 @@ export function segmentRectFraction(a: Point, b: Point, r: Rect): number | null 
     else { const t = q / p; if (p < 0) lo = Math.max(lo, t); else hi = Math.min(hi, t); if (lo > hi) return null; }
   }
   return lo;
-}
-
-export function nearestOnSegment(point: Point, a: Point, b: Point): Point {
-  const dx=b.x-a.x,dy=b.y-a.y,denom=dx*dx+dy*dy;
-  const t=denom===0?0:Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/denom));
-  return {x:a.x+dx*t,y:a.y+dy*t};
 }
 
 /** Swept head versus an axis-aligned body segment. Parallel overlap is handled. */
@@ -37,7 +32,19 @@ export function firstCollision(m:Motion,arena:{width:number;height:number},obsta
   if(b.x>=arena.width&&b.x>a.x) offer((arena.width-a.x)/dx,'death','arena');
   if(b.y<=0&&b.y<a.y) offer(-a.y/dy,'death','arena');
   if(b.y>=arena.height&&b.y>a.y) offer((arena.height-a.y)/dy,'death','arena');
-  for(const o of obstacles){const t=segmentRectFraction(a,b,o);if(t!==null)offer(t,'death',o.id)}
+  for (const obstacle of obstacles) {
+    let from = obstacleLocal(obstacle,a), to = obstacleLocal(obstacle,b);
+    let bounds:Rect = obstacle;
+    if (obstacle.kind==='snake-segment') {
+      const y = rectCenter(obstacle).y;
+      // Keep a collinear sweep collinear after the inverse rotation.
+      if (Math.abs(from.y-y)<=obstacleEpsilon) from = {...from,y};
+      if (Math.abs(to.y-y)<=obstacleEpsilon) to = {...to,y};
+      bounds = {...obstacle,y,height:0};
+    }
+    const fraction = segmentRectFraction(from,to,bounds);
+    if (fraction!==null) offer(fraction,'death',obstacle.id);
+  }
   // Ignore the common endpoint when the head leaves the attached segment.
   // Old tail portions that have moved away by the contact time are excluded.
   const stepDistance=Math.hypot(dx,dy);
@@ -69,7 +76,12 @@ export function sourceAt(head: Point, heading: Direction, arena: {width:number;h
   let best = distance;
   const consider = (kind: BoostSource['kind'], id: string, a: Point, b: Point) => {
     if (!eligible(head,a,b,heading)) return;
-    const point = nearestOnSegment(head, a, b);
+    const horizontal = heading==='left' || heading==='right';
+    const fraction = horizontal ? (head.x-a.x)/(b.x-a.x) : (head.y-a.y)/(b.y-a.y);
+    if (!(fraction>=0 && fraction<=1)) return;
+    const point = horizontal
+      ? {x:head.x,y:a.y+(b.y-a.y)*fraction}
+      : {x:a.x+(b.x-a.x)*fraction,y:head.y};
     const separation = Math.hypot(head.x - point.x, head.y - point.y);
     if (separation < best) {
       nearest = {kind, id, point, distance: separation};
@@ -78,8 +90,12 @@ export function sourceAt(head: Point, heading: Direction, arena: {width:number;h
   };
   for (const o of obstacles) {
     if (!o.boostable) continue;
-    const a = {x:o.x,y:o.y}, b = {x:o.x+o.width,y:o.y};
-    const c = {x:b.x,y:o.y+o.height}, d = {x:a.x,y:c.y};
+    if (o.kind==='snake-segment') {
+      const [a,b] = snakeSegmentLine(o);
+      consider('obstacle',o.id,a,b);
+      continue;
+    }
+    const [a,b,c,d] = obstacleCorners(o);
     consider('obstacle', o.id, a, b);
     consider('obstacle', o.id, b, c);
     consider('obstacle', o.id, c, d);
