@@ -12,6 +12,7 @@ test('a new and an existing library both get the released maps once', () => {
   assert.deepEqual(fresh.rooms.map(map=>[map.definition.name,modeFor(map.definition)]),[
     ['4-Direction Wall Stake Trace','tracer'],
     ['Corridor Navigation 1','navigation'],
+    ['Small Canvas, Fast Line','freestyle'],
   ]);
   assert.equal(fresh.folders.length,1);
   assert.equal(fresh.folders[0].name,'Pre-Built Maps');
@@ -25,15 +26,16 @@ test('a new and an existing library both get the released maps once', () => {
 });
 
 test('a later pack adds only its new maps and preserves changes to earlier maps', () => {
-  const seeded = installPrebuiltMaps({rooms:[],folders:[]},prebuiltMaps.slice(0,1));
+  const seeded = installPrebuiltMaps({rooms:[],folders:[]},prebuiltMaps.slice(0,2));
   const current = removeFolder(seeded,seeded.folders[0].id);
   const edited = {...current.rooms[0],definition:{...current.rooms[0].definition,name:'My trace'}};
-  const updated = installPrebuiltMaps({...current,rooms:[edited]});
-  assert.equal(updated.rooms.length,2);
+  const updated = installPrebuiltMaps({...current,rooms:[edited,current.rooms[1]]});
+  assert.equal(updated.rooms.length,3);
   assert.equal(updated.rooms[0],edited);
   assert.equal(updated.rooms[0].folderId,undefined);
-  assert.equal(updated.rooms[1].definition.name,'Corridor Navigation 1');
-  assert.equal(updated.folders.find(folder=>folder.id===updated.rooms[1].folderId)?.name,'Pre-Built Maps');
+  assert.equal(updated.rooms[1],current.rooms[1]);
+  assert.equal(updated.rooms[2].definition.name,'Small Canvas, Fast Line');
+  assert.equal(updated.folders.find(folder=>folder.id===updated.rooms[2].folderId)?.name,'Pre-Built Maps');
 });
 
 test('deletions survive both a browser reload and a library backup', () => {

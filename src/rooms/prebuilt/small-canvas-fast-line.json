@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "Small Canvas, Fast Line",
+  "countdown": 3,
+  "startingScore": 6600,
+  "latencyMs": 0,
+  "speedMultiplier": 2,
+  "arena": {
+    "width": 24,
+    "height": 12
+  },
+  "spawn": {
+    "x": 11.945566695719261,
+    "y": 11.925209312743464,
+    "direction": "up"
+  },
+  "obstacles": [],
+  "goal": null
+}
