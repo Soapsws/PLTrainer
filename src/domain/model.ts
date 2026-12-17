@@ -17,7 +17,7 @@ export const gameModeNames: Record<GameMode,string> = {
 export type Hotspot = Point & {
   id:string; radius:number; start:number; warning:number; active:number; repeat?:number;
 };
-export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[] };
+export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[] };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
   | {mode:'tracer'; accuracy:number}
@@ -92,6 +92,7 @@ export function validateRoom(value: unknown): RoomDefinition {
   if (!finite(countdown) || countdown < 0) throw new Error('Countdown must be a nonnegative number of seconds.');
   const startingScore = validateStartingScore(v.startingScore);
   const latencyMs = validateLatency(v.latencyMs);
+  const speedMultiplier = validateSpeedMultiplier(v.speedMultiplier);
   if (!v.arena || !finite(v.arena.width) || !finite(v.arena.height) || v.arena.width <= 0 || v.arena.height <= 0 || v.arena.width > 1000 || v.arena.height > 1000) throw new Error('Arena dimensions must be between 0 and 1000');
   if (v.mode !== undefined && !gameModes.includes(v.mode)) throw new Error('Unknown gamemode');
   const mode = modeFor(v);
@@ -164,6 +165,7 @@ export function validateRoom(value: unknown): RoomDefinition {
     countdown,
     startingScore,
     latencyMs,
+    speedMultiplier,
     arena: {width:v.arena.width,height:v.arena.height},
     spawn: {x:spawn.x,y:spawn.y,direction:spawn.direction},
     obstacles: v.obstacles.map((o:Obstacle)=>({id:o.id,x:o.x,y:o.y,width:o.width,height:o.height,boostable:o.boostable})),
@@ -195,4 +197,11 @@ export function validateLatency(latencyMs: unknown = 0):number {
   }
   return latencyMs;
 }
+export function validateSpeedMultiplier(value:unknown = 1):number {
+  if (!finite(value) || value <= 0 || !Number.isFinite(value*10)) {
+    throw new Error('Speed multiplier must be a positive number.');
+  }
+  return value;
+}
+
 export function roomJSON(room: RoomDefinition): string { return JSON.stringify(room,null,2)+'\n'; }

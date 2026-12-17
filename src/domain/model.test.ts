@@ -15,7 +15,7 @@ test('legacy maps default to zero countdown and fractional seconds survive JSON 
 });
 
 test('each gamemode transition removes its dedicated geometry and preserves shared map data',()=>{
-  const shared = {...newRoom(),startingScore:3200,latencyMs:35,food:[{x:8,y:14}]};
+  const shared = {...newRoom(),startingScore:3200,latencyMs:35,speedMultiplier:1.25,food:[{x:8,y:14}]};
   const goal = {x:33,y:11,width:2,height:3};
   const trace = [{x:8,y:8},{x:8,y:11}];
   const hotspots = [{id:'test',x:8,y:9,radius:1,start:0,warning:1,active:1}];
@@ -53,4 +53,14 @@ test('Tracer difficulty defaults to Medium and round-trips through map JSON',()=
   const pro = validateRoom({...legacy,traceDifficulty:'pro'});
   assert.equal(validateRoom(JSON.parse(roomJSON(pro))).traceDifficulty,'pro');
   assert.throws(()=>validateRoom({...legacy,traceDifficulty:'expert'}),/Unknown Tracer difficulty/);
+});
+
+
+test('map speed multiplier defaults to one and round-trips through map JSON', () => {
+  assert.equal(validateRoom(newRoom()).speedMultiplier,1);
+  const map = validateRoom({...newRoom(),speedMultiplier:.75});
+  assert.equal(validateRoom(JSON.parse(roomJSON(map))).speedMultiplier,.75);
+  for (const speedMultiplier of [0,-1,Infinity,NaN,'2',null]) {
+    assert.throws(()=>validateRoom({...newRoom(),speedMultiplier}),/Speed multiplier/);
+  }
 });

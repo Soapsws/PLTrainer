@@ -18,6 +18,7 @@ test('boost visuals use the calibrated range and stop when contact ends despite 
   assert.equal(activeBoostEffect(run),null);
   advanceTo(run,.5);
   assert.equal(activeBoostEffect(run)?.point,run.activeBoost?.point);
+  assert.equal(activeBoostEffect({...run,manualBoost:true}),null);
   assert.equal(activeBoostEffect(run)?.regime,'surface-flare');
   const source = run.activeBoost!;
   for (const [fraction,regime] of [[0,'dual-flare'],[.25,'dual-flare'],[.251,'surface-flare'],

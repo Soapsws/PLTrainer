@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {calibratedProfile} from '../physics/calibrated-profile.ts';import { advanceTo, createRun as createJitteredRun, findBoostSurface, queueDirection } from './engine.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {calibratedProfile} from '../physics/calibrated-profile.ts';import { advanceTo, createRun as createJitteredRun, findBoostSurface, queueDirection, queueManualBoost } from './engine.ts';
 import { updateFoodTick } from './body-state.ts';
 import { createRunWithoutJitter as createRun } from './run-test-fixtures.ts';
 const room=()=>{const r=newRoom();r.obstacles=[];r.goal=null;r.spawn={x:10,y:10,direction:'right'};return r};
@@ -278,4 +278,53 @@ test('food picks up strictly inside the pickup radius',()=>{
   assert.equal(run.bodyState.score,10);
   assert.deepEqual(run.bodyState.food,[onRadius,outside]);
   assert.deepEqual(run.bodyState.collectedFood,[{...inside,time:0}]);
+});
+
+test('manual boost uses maximum rubbing rate in every mode and overrides a wall until release', () => {
+  const open = room();
+  const rail = {id:'rail',x:8,y:10.7,width:20,height:.2,boostable:true};
+  const maxRail = {...rail,y:10.1};
+  const fullRate = createRun({...open,obstacles:[maxRail]});
+  const wallOnly = createRun({...open,obstacles:[rail]});
+  advanceTo(fullRate,.75);
+  advanceTo(wallOnly,.75);
+  assert.ok(fullRate.rubbing!.charge>wallOnly.rubbing!.charge);
+
+  const freestyle:RoomDefinition = {...open,mode:'freestyle'};
+  const navigation:RoomDefinition = {...open,mode:'navigation',goal:{x:25,y:9,width:2,height:2}};
+  const tracer:RoomDefinition = {...open,mode:'tracer',trace:[{x:10,y:10},{x:24,y:10}]};
+  const survival:RoomDefinition = {...open,mode:'survival',obstacles:[rail]};
+  for (const map of [freestyle,navigation,tracer,survival]) {
+    const run = createRun(map);
+    queueManualBoost(run,true,0);
+    advanceTo(run,.75);
+    assert.equal(run.manualBoost,true);
+    assert.deepEqual(run.rubbing,fullRate.rubbing);
+    assert.equal(run.speed,fullRate.speed);
+
+    queueManualBoost(run,false,run.time);
+    advanceTo(run,1.25);
+    assert.equal(run.manualBoost,false);
+    if (run.activeBoost) assert.equal(run.rubbing!.charge,fullRate.rubbing!.charge);
+    else assert.ok(run.rubbing!.charge < fullRate.rubbing!.charge);
+  }
+});
+
+test('speed multiplier scales travel and boost through both rubbing and food ticks', () => {
+  const map = room();
+  const normal = createRun(map);
+  const faster = createRun({...map,speedMultiplier:2});
+  assert.equal(faster.speed,normal.speed*2);
+  for (const run of [normal,faster]) {
+    run.bodyState.foodSpeed = .25;
+    queueManualBoost(run,true,.1);
+    advanceTo(run,.25);
+    assert.equal(run.speed,run.rubbing!.speed*run.speedMultiplier);
+    assert.ok(run.bodyState.foodSpeed>0);
+    queueManualBoost(run,false,.25);
+    advanceTo(run,.35);
+    assert.ok(run.speed>run.rubbing!.speed*run.speedMultiplier);
+  }
+  assert.equal(faster.speed,normal.speed*2);
+  assert.ok(Math.abs(faster.distanceTravelled - normal.distanceTravelled*2)<1e-9);
 });

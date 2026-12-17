@@ -47,6 +47,7 @@ test('verification belongs to the course geometry and survives a rename or count
   assert.ok(sameCourse(map,validateRoom({...map,name:'Renamed',countdown:2,mode:'navigation'})));
   assert.equal(sameCourse(map,validateRoom({...map,startingScore:500})),false);
   assert.equal(sameCourse(map,validateRoom({...map,latencyMs:50})),false);
+  assert.equal(sameCourse(map,validateRoom({...map,speedMultiplier:.75})),false);
   assert.equal(sameCourse(map,validateRoom({...map,goal:{...map.goal!,x:8}})),false);
   assert.equal(sameCourse(map,validateRoom({...map,mode:'freestyle'})),false);
 });

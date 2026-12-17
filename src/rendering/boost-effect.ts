@@ -35,10 +35,10 @@ export function boostEffectPalette(surfaceColor:string) {
 
 const rgba = (rgb:RGB, alpha:number) => `rgba(${rgb.join(',')},${alpha})`;
 
-export function activeBoostEffect(run:Pick<SimulationState,'activeBoost'|'profile'|'result'|'time'>,
+export function activeBoostEffect(run:Pick<SimulationState,'activeBoost'|'manualBoost'|'profile'|'result'|'time'>,
   thresholds:BoostEffectThresholds = boostEffectThresholds) {
   const source = run.activeBoost;
-  if (!source || run.result || run.time<=0) return null;
+  if (!source || run.manualBoost || run.result || run.time<=0) return null;
   const fraction = source.distance / run.profile.boost.distance;
   if (!Number.isFinite(fraction) || fraction<0 || fraction>1) return null;
   const regime = fraction<=thresholds.dualFlare ? 'dual-flare' :

@@ -1,7 +1,7 @@
 let startupError='';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
 import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
-import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
+import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
@@ -355,7 +355,7 @@ function Appearance({room,colors,onChange,onClose}:{
   </dialog>;
 }
 
-type PlayerSettings = Pick<RoomDefinition,'startingScore'|'latencyMs'>;
+type PlayerSettings = Pick<RoomDefinition,'startingScore'|'latencyMs'|'speedMultiplier'>;
 
 function PlayerSettingsFields({value,onChange}:{
   value:PlayerSettings;
@@ -370,6 +370,10 @@ function PlayerSettingsFields({value,onChange}:{
       <input type="number" min="0" max={maxLatencyMs} step="any" value={value.latencyMs ?? 0}
         onChange={event=>onChange({latencyMs:Number(event.currentTarget.value)})}/>
     </label>
+    <label>Speed multiplier
+      <input type="number" min="0" step="any" value={value.speedMultiplier ?? 1}
+        onChange={event=>onChange({speedMultiplier:Number(event.currentTarget.value)})}/>
+    </label>
   </>;
 }
 
@@ -381,6 +385,7 @@ function PlayerSettingsDialog({map,onClose,onSave}:{
   const dialog = useRef<HTMLDialogElement>(null);
   const [settings,setSettings] = useState<PlayerSettings>({
     startingScore:map.definition.startingScore ?? 0,latencyMs:map.definition.latencyMs ?? 0,
+    speedMultiplier:map.definition.speedMultiplier ?? 1,
   });
   const [error,setError] = useState('');
   const definition = {...map.definition,...settings};
@@ -883,7 +888,7 @@ function Diagnostics({run,metrics,open,onClose}:{
   const surface = open ? run.activeBoost ?? findBoostSurface(run, Infinity) : null;
   const surfaceBoost = !run.result && run.time > 0 && run.activeBoost !== null;
   const foodBoost = !run.result && run.bodyState.foodBoostActive;
-  const boost = surfaceBoost ? (foodBoost ? 'Surface + food combo' : 'Surface') : foodBoost ? 'Food combo' : 'Off';
+  const boost = run.manualBoost && !run.result ? 'Manual (Shift)' : surfaceBoost ? (foodBoost ? 'Surface + food combo' : 'Surface') : foodBoost ? 'Food combo' : 'Off';
   const delays = metrics.turnDelaysMs;
   const count = delays.length;
   const formatDelay = (delay?:number) => delay === undefined ? '—' : `${delay.toFixed(1)} ms`;
@@ -897,8 +902,8 @@ function Diagnostics({run,metrics,open,onClose}:{
       <dt>Speed</dt><dd>{run.speed.toFixed(2)} world units/s</dd>
       {run.rubbing && <>
         <dt>Rubbing charge</dt><dd>{run.rubbing.charge.toFixed(3)}</dd>
-        <dt>Rubbing target speed</dt><dd>{run.rubbing.targetSpeed.toFixed(2)} world units/s</dd>
-        {run.bodyState.foodSpeed>0 && <><dt>Food speed (provisional)</dt><dd>+{run.bodyState.foodSpeed.toFixed(2)} world units/s</dd></>}
+        <dt>Rubbing target speed</dt><dd>{(run.rubbing.targetSpeed*run.speedMultiplier).toFixed(2)} world units/s</dd>
+        {!run.manualBoost && run.bodyState.foodSpeed>0 && <><dt>Food speed (provisional)</dt><dd>+{(run.bodyState.foodSpeed*run.speedMultiplier).toFixed(2)} world units/s</dd></>}
       </>}
       <dt>Boosting</dt><dd>{boost}</dd>
       <dt>Eligible surface distance</dt><dd>{surface ? `${surface.distance.toFixed(3)} world units` : '—'}</dd>
@@ -1104,6 +1109,42 @@ useEffect(() => {
   return () => {
     cancelScheduledTick();
     document.removeEventListener('visibilitychange', visibilityChanged);
+  };
+},[playing,run]);
+useEffect(()=>{
+  if (!playing || !run) return;
+  const heldShift = new Set<string>();
+  const isShift = (event:KeyboardEvent) => event.code==='ShiftLeft' || event.code==='ShiftRight';
+  const setBoost = (held:boolean,timeStamp:number) => queueManualBoost(
+    run,held,Math.max(0,timeStamp/1000-baseTimeRef.current),
+  );
+  const press = (event:KeyboardEvent) => {
+    if (run.result || !isShift(event) || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable=true]')) return;
+    if (!heldShift.size) setBoost(true,event.timeStamp);
+    heldShift.add(event.code);
+  };
+  const release = (event:KeyboardEvent) => {
+    if (heldShift.delete(event.code) && !heldShift.size) setBoost(false,event.timeStamp);
+  };
+  const clearBoost = () => {
+    if (!heldShift.size) return;
+    heldShift.clear();
+    setBoost(false,performance.now());
+  };
+  const releaseWhenHidden = () => {
+    if (document.hidden) clearBoost();
+  };
+
+  window.addEventListener('keydown',press);
+  window.addEventListener('keyup',release);
+  window.addEventListener('blur',clearBoost);
+  document.addEventListener('visibilitychange',releaseWhenHidden);
+  return ()=>{
+    window.removeEventListener('keydown',press);
+    window.removeEventListener('keyup',release);
+    window.removeEventListener('blur',clearBoost);
+    document.removeEventListener('visibilitychange',releaseWhenHidden);
   };
 },[playing,run]);
 useEffect(()=>{

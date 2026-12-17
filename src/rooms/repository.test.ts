@@ -53,7 +53,7 @@ test('loading an existing library preserves its maps without adding starter maps
   }});
   try {
     const loaded = loadLibrary().rooms;
-    assert.deepEqual(loaded[0],{...existing,definition:{...existing.definition,startingScore:40,latencyMs:30},
+    assert.deepEqual(loaded[0],{...existing,definition:{...existing.definition,startingScore:40,latencyMs:30,speedMultiplier:1},
       local:{lastDeath:null,starred:true}});
     assert.equal(loaded.length,1);
     saveLibrary({rooms:loaded,folders:[]});

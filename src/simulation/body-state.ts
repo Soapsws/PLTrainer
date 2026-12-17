@@ -23,13 +23,14 @@ export function updateFoodTick(run: SimulationState) {
   const state = run.bodyState;
   if (run.time - state.lastPickupAt > food.comboWindowSeconds + 1e-10) state.combo = 0;
   state.foodBoostActive = state.combo >= food.comboThreshold;
+  const unscaledSpeed = run.speed/run.speedMultiplier;
   const velocity = food.advanceVelocity({
-    speed:run.speed,
+    speed:unscaledSpeed,
     foodSpeed:state.foodSpeed,
-    rubbingSpeed:run.rubbing?.speed ?? run.speed,
+    rubbingSpeed:run.rubbing?.speed ?? unscaledSpeed,
     combo:state.foodBoostActive,
   });
-  run.speed = velocity.speed;
+  run.speed = (run.manualBoost && run.rubbing ? run.rubbing.speed : velocity.speed)*run.speedMultiplier;
   state.foodSpeed = velocity.foodSpeed;
   const pickupRadiusSquared = food.pickupRadius**2;
   state.food = state.food.filter(point => {

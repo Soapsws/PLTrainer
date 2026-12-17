@@ -1,4 +1,4 @@
-import {cloneRoom, contains, directionBetween, modeFor, roomGoal, validateLatency, validateRoom, validateStartingScore, vector, type GameMode, type Hotspot, type Direction, type Point, type RoomDefinition} from '../domain/model.ts';
+import {cloneRoom, contains, directionBetween, modeFor, roomGoal, validateLatency, validateRoom, validateSpeedMultiplier, validateStartingScore, vector, type GameMode, type Hotspot, type Direction, type Point, type RoomDefinition} from '../domain/model.ts';
 import {calibratedProfile} from '../physics/calibrated-profile.ts';
 import type {BoostSource, Hit, PhysicsProfile} from '../physics/profile.ts';
 import type {RubbingState} from '../physics/calibrated-rubbing.ts';
@@ -7,7 +7,8 @@ import {createBodyState, updateFoodTick} from './body-state.ts';
 import { hotspotContact, hotspotPhase } from './modes.ts';
 import { sampleTrace, recordTracePoint, startTrace, type TraceRun } from './trace-scoring.ts';
 export type RunResult = { kind:'death'|'completed'; elapsed:number; position:Point; detail:string };
-export type DirectionEvent = {time:number;arrivalTime:number;direction:Direction;order:number};
+type DirectionEvent = {kind:'direction'; arrivalTime:number; direction:Direction};
+type InputEvent = {time:number; order:number} & (DirectionEvent | {kind:'boost'; held:boolean});
 type PredictedTurn = { direction: Direction; distance: number; inputAt: number };
 type SampleTurnJitter = (minimumSeconds:number,maximumSeconds:number)=>number;
 const randomTurnJitter:SampleTurnJitter = (minimum,maximum)=>minimum+(maximum-minimum)*Math.random();
@@ -15,7 +16,7 @@ export type SimulationState = {
   mode:GameMode;trace:TraceRun|null;recordedPath:Point[]|null;hotspots:Hotspot[];
   room:RoomDefinition;profile:PhysicsProfile;head:Point;body:Point[];
   direction:Direction;speed:number;time:number;result:RunResult|null;activeBoost:BoostSource|null;
-  pending:DirectionEvent[];order:number;turns:PredictedTurn[];distanceTravelled:number;
+  speedMultiplier:number;manualBoost:boolean;pending:InputEvent[];order:number;turns:PredictedTurn[];distanceTravelled:number;
   lastTurnAt:number|null;lastTurnInputAt:number|null;lastTurnDistance:number;lastInputAt:number|null;
   sampleTurnJitter:SampleTurnJitter;
   bodyState: ReturnType<typeof createBodyState>;nextFoodTick: number;
@@ -54,6 +55,7 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
   sampleJitter:SampleTurnJitter=randomTurnJitter):SimulationState {
   const snapshot = cloneRoom(room);
   snapshot.latencyMs = validateLatency(snapshot.latencyMs);
+  const speedMultiplier = validateSpeedMultiplier(snapshot.speedMultiplier);
   const mode = modeFor(snapshot);
   let trace:TraceRun|null = null;
   let spawn = snapshot.spawn;
@@ -71,7 +73,7 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
   const {length, tail} = startingBody(snapshot, head, spawn.direction, targetLength,profile.growth);
   const s:SimulationState={
     mode,trace,recordedPath:null,hotspots,room:snapshot,profile,head,body:[copy(head),tail],direction:spawn.direction,
-    speed:profile.movement.baseSpeed,time:0,result:null,activeBoost:null,pending:[],order:0,turns:[],
+    speed:profile.movement.baseSpeed*speedMultiplier,speedMultiplier,manualBoost:false,time:0,result:null,activeBoost:null,pending:[],order:0,turns:[],
     distanceTravelled:0,lastTurnAt:null,lastTurnInputAt:null,lastTurnDistance:0,lastInputAt:null,
     sampleTurnJitter:sampleJitter,
     bodyState:createBodyState(startingScore,targetLength,length,snapshot.food),nextFoodTick:profile.food?.intervalSeconds??Infinity,
@@ -94,6 +96,7 @@ export function endTraceRecording(run:SimulationState,time:number) {
   if (run.result) return;
   recordTracePoint(run.recordedPath,run.head);
   run.activeBoost = null;
+  run.manualBoost = false;
   run.result = {kind:'completed',elapsed:run.time,position:copy(run.head),detail:'recorded trace'};
 }
 
@@ -101,13 +104,29 @@ function recordHead(s:SimulationState) {
   const path = s.recordedPath ?? s.trace?.traveledPath;
   if (path) recordTracePoint(path,s.head);
 }
-export function queueDirection(s:SimulationState,direction:Direction,arrivalSeconds:number){
-  if(s.result || !Number.isFinite(arrivalSeconds))return;
-  const time=Math.max(s.time,arrivalSeconds);
-  s.pending.push({time,arrivalTime:arrivalSeconds,direction,order:s.order++});
+function queueInput(s:SimulationState,arrivalSeconds:number,input:DirectionEvent | {kind:'boost';held:boolean}) {
+  if (s.result || !Number.isFinite(arrivalSeconds)) return;
+  const time = Math.max(s.time,arrivalSeconds);
+  s.pending.push({...input,time,order:s.order++});
   s.pending.sort((a,b)=>a.time-b.time||a.order-b.order);
 }
-function predictTurn(s:SimulationState,event:DirectionEvent){
+
+export function queueDirection(s:SimulationState,direction:Direction,arrivalSeconds:number){
+  queueInput(s,arrivalSeconds,{kind:'direction',direction,arrivalTime:arrivalSeconds});
+}
+
+export function queueManualBoost(s:SimulationState,held:boolean,arrivalSeconds:number) {
+  queueInput(s,arrivalSeconds,{kind:'boost',held});
+}
+
+function updateRubbingSpeed(s:SimulationState) {
+  const rubbing = s.profile.rubbing;
+  if (!rubbing || !s.rubbing) return;
+  const foodSpeed = s.manualBoost ? 0 : s.bodyState.foodSpeed;
+  s.speed = rubbing.speedWithFood(s.rubbing.speed,foodSpeed)*s.speedMultiplier;
+}
+
+function predictTurn(s:SimulationState,event:DirectionEvent & {time:number}){
   const previous = s.turns.at(-1);
   const incoming = previous?.direction ?? s.direction;
   const next = s.profile.timing.resolveTurn(incoming,event.direction);
@@ -160,7 +179,10 @@ function step(s:SimulationState,dt:number,turnDistance:number){
   s.distanceTravelled+=distance*f;
   s.activeBoost=hit?null:findBoostSurface(s);
   if(hit)s.result={kind:hit.kind,elapsed:s.time,position:copy(s.head),detail:hit.detail};
-  if (s.result) recordHead(s);
+  if (s.result) {
+    s.manualBoost = false;
+    recordHead(s);
+  }
 }
 function applyTurn(s:SimulationState,turn:PredictedTurn){
   const next = turn.direction;
@@ -182,6 +204,7 @@ export function advanceTo(s:SimulationState,targetSeconds:number){
       hotspotBoundary = Math.min(hotspotBoundary,phase.next);
       if (phase.kind === 'active' && hotspotContact(s.head,s.head,spot) !== null) {
         s.activeBoost = null;
+        s.manualBoost = false;
         s.result={kind:'death',elapsed:s.time,position:copy(s.head),detail:'hotspot'};
         return;
       }
@@ -189,7 +212,11 @@ export function advanceTo(s:SimulationState,targetSeconds:number){
     const event=s.pending[0];
     if(event && event.time<=s.time+EPSILON){
       s.pending.shift();
-      predictTurn(s,event);
+      if (event.kind==='direction') predictTurn(s,event);
+      else {
+        s.manualBoost = event.held;
+        updateRubbingSpeed(s);
+      }
       continue;
     }
 
@@ -205,8 +232,8 @@ export function advanceTo(s:SimulationState,targetSeconds:number){
 
     const rubbing=s.profile.rubbing;
     if (rubbing && s.rubbing && s.nextRubbingTick<=s.time+EPSILON) {
-      rubbing.advance(s.rubbing,s.activeBoost?.distance ?? null);
-      s.speed=rubbing.speedWithFood(s.rubbing.speed,s.bodyState.foodSpeed);
+      rubbing.advance(s.rubbing,s.manualBoost ? 0 : s.activeBoost?.distance ?? null);
+      updateRubbingSpeed(s);
       s.nextRubbingTick+=rubbing.intervalSeconds;
       continue;
     }

@@ -11,6 +11,7 @@ function sampleMap(best: PersonalBest): StoredRoom {
     mode: best.mode,
     startingScore: 1200,
     latencyMs: 30,
+    speedMultiplier: 1.25,
     goal: best.mode === 'navigation' ? {x:35,y:5,width:2,height:2} : null,
     ...(best.mode === 'tracer' ? {trace:[{x:5,y:14},{x:12,y:14}]} : {}),
   };

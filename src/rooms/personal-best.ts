@@ -38,6 +38,7 @@ export function sameCourse(a: RoomDefinition, b: RoomDefinition) {
       mode,arena,spawn:mode==='tracer' ? undefined : spawn,obstacles,goal,food:food ?? [],trace:trace ?? [],
       startingScore:room.startingScore ?? 0,
       latencyMs:room.latencyMs ?? 0,
+      speedMultiplier:room.speedMultiplier ?? 1,
       traceDifficulty:mode==='tracer' ? room.traceDifficulty ?? defaultTraceDifficulty : undefined,
       hotspots:hotspots ?? [],
     };
