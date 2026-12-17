@@ -6,7 +6,7 @@ import { advanceTo, queueDirection } from '../simulation/engine.ts';
 import { createRunWithoutJitter as createRun } from '../simulation/run-test-fixtures.ts';
 import { hotspotPhase } from '../simulation/modes.ts';
 import { traceAccuracy } from '../simulation/trace-scoring.ts';
-import { loadRooms, makeStored } from './repository.ts';
+import { loadLibrary, makeStored } from './repository.ts';
 import { mapTemplates, modePracticeMaps } from './map-fixtures.ts';
 
 function practice(name: string) {
@@ -20,7 +20,7 @@ test('a fresh library starts empty', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>null}});
   try {
-    assert.deepEqual(loadRooms(),[]);
+    assert.deepEqual(loadLibrary().rooms,[]);
   } finally {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
     else delete (globalThis as {localStorage?:Storage}).localStorage;

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newRoom,type PersonalBest} from '../domain/model.ts';
 import {calibratedProfile} from '../physics/calibrated-profile.ts';
-import {loadRooms,makeStored,saveRooms} from './repository.ts';
+import {loadLibrary,makeStored,saveLibrary} from './repository.ts';
+import {removeFolder} from "./folders.ts";
+
 
 test('map color overrides reload independently and stay out of map definitions',()=>{
   const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
@@ -16,8 +18,8 @@ test('map color overrides reload independently and stay out of map definitions',
     const second = makeStored(undefined,'second');
     first.local.colors = {body:'#123456',wall:'invalid'};
     second.local.colors = {body:'#abcdef',hotspotWarning:'#123abc'};
-    saveRooms([first,second]);
-    const [loadedFirst,loadedSecond] = loadRooms();
+    saveLibrary({rooms:[first,second],folders:[]});
+    const [loadedFirst,loadedSecond] = loadLibrary().rooms;
     assert.deepEqual(loadedFirst.local.colors,{body:'#123456'});
     assert.deepEqual(loadedSecond.local.colors,{body:'#abcdef',hotspotWarning:'#123abc'});
     assert.deepEqual(loadedFirst.definition,first.definition);
@@ -32,7 +34,7 @@ test('legacy stored lengths convert to score without changing body size',()=>{
   const saved=JSON.stringify([{id:'existing',definition:newRoom('Stored room'),local:{config:{startingLength:4,latencyMs:42},lastDeath:{x:12,y:6}}}]);
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>saved}});
   try{
-    const rooms=loadRooms();
+    const rooms=loadLibrary().rooms;
     assert.equal(rooms[0].id,'existing');
     assert.equal(rooms[0].definition.name,'Stored room');
     assert.equal(calibratedProfile.growth.lengthForScore(rooms[0].definition.startingScore!),4);
@@ -50,14 +52,14 @@ test('loading an existing library preserves its maps without adding starter maps
     getItem:()=>saved, setItem:(_key:string,value:string)=>{saved=value},
   }});
   try {
-    const loaded = loadRooms();
+    const loaded = loadLibrary().rooms;
     assert.deepEqual(loaded[0],{...existing,definition:{...existing.definition,startingScore:40,latencyMs:30},
       local:{lastDeath:null,starred:true}});
     assert.equal(loaded.length,1);
-    saveRooms(loaded);
-    assert.deepEqual(loadRooms(),loaded);
-    saveRooms([]);
-    assert.deepEqual(loadRooms(),[]);
+    saveLibrary({rooms:loaded,folders:[]});
+    assert.deepEqual(loadLibrary().rooms,loaded);
+    saveLibrary({rooms:[],folders:[]});
+    assert.deepEqual(loadLibrary().rooms,[]);
   } finally {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
     else delete (globalThis as {localStorage?:Storage}).localStorage;
@@ -78,8 +80,8 @@ test('personal bests survive reload without being included in map definitions',(
       stored.local.personalBest = personalBest;
       return stored;
     });
-    saveRooms(maps);
-    const reloaded = loadRooms();
+    saveLibrary({rooms:maps,folders:[]});
+    const reloaded = loadLibrary().rooms;
     assert.deepEqual(reloaded.map(map=>map.local.personalBest),records);
     assert.ok(reloaded.every(map=>!('personalBest' in map.definition) && !('physicsProfile' in map.definition)));
   } finally {
@@ -107,27 +109,50 @@ test('legacy libraries drop old profile choices and retain only comparable recor
     getItem:()=>saved, setItem:(_key:string,value:string)=>{saved=value},
   }});
   try {
-    const loaded = loadRooms();
+    const loaded = loadLibrary().rooms;
     assert.deepEqual(loaded.map(map=>map.local.personalBest),[records[0],records[1],undefined]);
     assert.ok(loaded.every(map=>map.definition.startingScore===250));
     assert.ok(loaded.every(map=>map.definition.latencyMs===20 && !('config' in map.local)));
-    saveRooms(loaded);
-    assert.deepEqual(loadRooms(),loaded);
+    saveLibrary({rooms:loaded,folders:[]});
+    assert.deepEqual(loadLibrary().rooms,loaded);
     assert.equal(JSON.parse(saved).version,4);
 
     const explicitScore = {...rooms[0],definition:{...rooms[0].definition,startingScore:0,latencyMs:0}};
     saved = JSON.stringify({version:4,rooms:[explicitScore]});
-    assert.equal(loadRooms()[0].definition.startingScore,0);
-    assert.equal(loadRooms()[0].definition.latencyMs,0);
+    assert.equal(loadLibrary().rooms[0].definition.startingScore,0);
+    assert.equal(loadLibrary().rooms[0].definition.latencyMs,0);
 
     // Version 2's unkeyed best was earned on the removed profile.
     const [room] = rooms.slice(1);
     saved = JSON.stringify({version:2,rooms:[{...room,local:{
       ...room.local,personalBests:undefined,personalBest:records[1],
     }}]});
-    assert.equal(loadRooms()[0].local.personalBest,undefined);
+    assert.equal(loadLibrary().rooms[0].local.personalBest,undefined);
   } finally {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
     else delete (globalThis as {localStorage?:Storage}).localStorage;
+  }
+});
+
+test('folder membership and empty folders persist in browser storage', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  let saved:string|null = null;
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:()=>saved,
+    setItem:(_key:string,value:string)=>{saved=value},
+  }});
+  try {
+    const folder = {id:'practice',name:'Practice'};
+    saveLibrary({rooms:[{...makeStored(),folderId:folder.id}],folders:[folder,{id:'empty',name:'Empty'}]});
+    const loaded = loadLibrary();
+    assert.equal(loaded.rooms[0].folderId,folder.id);
+    assert.equal(loaded.folders.length,2);
+    const remaining = removeFolder(loaded,folder.id);
+    saveLibrary(remaining);
+    assert.equal(loadLibrary().rooms[0].folderId,undefined);
+    assert.deepEqual(loadLibrary().folders,[{id:'empty',name:'Empty'}]);
+  } finally {
+    if (original) Object.defineProperty(globalThis,'localStorage',original);
+    else delete (globalThis as Partial<typeof globalThis>).localStorage;
   }
 });

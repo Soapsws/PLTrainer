@@ -1,5 +1,6 @@
 import { modeFor, newRoom, validateRoom, type StoredRoom } from '../domain/model.ts';
 
+import { readFolders, type MapLibrary } from './folders.ts';
 import { readPersonalBest } from './personal-best.ts';
 import { readColorOverrides } from '../rendering/colors.ts';
 
@@ -14,16 +15,18 @@ function legacyStartingScore(config?: { startingScore?: number; startingLength?:
   return Number.isFinite(length) && length >= .5 && length <= 200 ? Math.max(0,length-2) / .3 * 10 : NaN;
 }
 
-export function loadRooms(): StoredRoom[] {
-  const raw = localStorage.getItem(KEY);
-  if (!raw) return [];
+export function loadLibrary(): MapLibrary {
   try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return {rooms:[],folders:[]};
     const saved = JSON.parse(raw);
     const legacy = Array.isArray(saved);
     const version = saved?.version;
     const list = legacy ? saved : [2,3,libraryVersion].includes(version) ? saved.rooms : null;
     if (!Array.isArray(list)) throw new Error();
-    return list.map(room => {
+    const folders = readFolders(saved.folders);
+    const folderIds = new Set(folders.map(folder=>folder.id));
+    const rooms:StoredRoom[] = list.map(room => {
       const startingScore = room.definition?.startingScore === undefined
         ? legacyStartingScore(room.local.config)
         : room.definition.startingScore;
@@ -38,6 +41,7 @@ export function loadRooms(): StoredRoom[] {
       const personalBest = readPersonalBest(previousBest,mode);
       return {
         id: String(room.id),
+        ...(folderIds.has(room.folderId) ? {folderId:room.folderId} : {}),
         definition,
         local: {
           lastDeath: room.local.lastDeath ?? null,
@@ -47,14 +51,15 @@ export function loadRooms(): StoredRoom[] {
         },
       };
     });
+    return {rooms,folders};
   } catch {
     throw new Error('Saved maps could not be read. Existing browser data was left untouched.');
   }
 }
 
-export function saveRooms(rooms: StoredRoom[]) {
+export function saveLibrary({rooms,folders}: MapLibrary) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({version:libraryVersion,rooms}));
+    localStorage.setItem(KEY, JSON.stringify({version:libraryVersion,rooms,folders}));
   } catch {
     throw new Error('Browser storage is unavailable or full. Changes are not saved.');
   }

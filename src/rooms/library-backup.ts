@@ -1,16 +1,17 @@
 import { modeFor, validateRoom, type Point, type StoredRoom } from '../domain/model.ts';
 import { readColorOverrides, type Colors } from '../rendering/colors.ts';
+import { readFolders, type MapLibrary } from './folders.ts';
 import { readPersonalBest } from './personal-best.ts';
 
 const format = 'pltrainer-library';
-const version = 1;
+const version = 2;
 
-export function exportLibrary(rooms: readonly StoredRoom[], baseColors: Colors): string {
+export function exportLibrary({rooms,folders}: MapLibrary, baseColors: Colors): string {
   const maps = rooms.map(map => ({
     ...map,
     local: {...map.local, colors: {...baseColors, ...map.local.colors}},
   }));
-  return JSON.stringify({format, version, maps}, null, 2) + '\n';
+  return JSON.stringify({format, version, maps, folders}, null, 2) + '\n';
 }
 
 function readMap(value: unknown): StoredRoom {
@@ -53,7 +54,7 @@ function readMap(value: unknown): StoredRoom {
   };
 }
 
-export function readLibraryBackup(text: string): StoredRoom[] {
+export function readLibraryBackup(text: string): MapLibrary {
   let backup: unknown;
   try {
     backup = JSON.parse(text);
@@ -61,33 +62,59 @@ export function readLibraryBackup(text: string): StoredRoom[] {
     throw new Error('The backup file is not valid JSON.');
   }
   if (!backup || typeof backup !== 'object' || !('format' in backup) ||
-      backup.format !== format || !('version' in backup) || backup.version !== version ||
+      backup.format !== format || !('version' in backup) || (backup.version !== 1 && backup.version !== version) ||
       !('maps' in backup) || !Array.isArray(backup.maps)) {
     throw new Error('Choose a supported PLTrainer library backup.');
   }
 
+  const folders = backup.version === 1 ? [] : readFolders('folders' in backup ? backup.folders : undefined);
+  const folderIds = new Set(folders.map(folder=>folder.id));
   const ids = new Set<string>();
-  return backup.maps.map((value, index) => {
+  const rooms = backup.maps.map((value, index) => {
     try {
       const map = readMap(value);
       if (ids.has(map.id)) throw new Error('Duplicate map ID.');
       ids.add(map.id);
+      if (backup.version === version && 'folderId' in (value as StoredRoom)) {
+        const {folderId} = value as StoredRoom;
+        if (!folderId || !folderIds.has(folderId)) throw new Error('Unknown folder.');
+        map.folderId = folderId;
+      }
       return map;
     } catch (error) {
       throw new Error(`Map ${index + 1}: ${(error as Error).message}`);
     }
   });
+  return {rooms,folders};
 }
 
-export function mergeLibraries(current: readonly StoredRoom[], incoming: readonly StoredRoom[]): StoredRoom[] {
-  const ids = new Set([...current, ...incoming].map(map => map.id));
-  const existing = new Set(current.map(map => map.id));
-  const added = incoming.map(map => {
-    if (!existing.has(map.id)) return map;
-    let id: string = crypto.randomUUID();
-    while (ids.has(id)) id = crypto.randomUUID();
-    ids.add(id);
-    return {...map, id};
+export function mergeLibraries(current:MapLibrary, incoming:MapLibrary):MapLibrary {
+  const folders = [...current.folders];
+  const reservedFolderIds = new Set([...current.folders,...incoming.folders].map(folder=>folder.id));
+  const folderIds = new Map<string,string>();
+  for (const folder of incoming.folders) {
+    const existing = current.folders.find(item=>item.id===folder.id);
+    if (!existing) folders.push(folder);
+    if (existing && existing.name!==folder.name) {
+      const id = unusedId(reservedFolderIds);
+      folderIds.set(folder.id,id);
+      folders.push({...folder,id});
+    }
+  }
+
+  const ids = new Set([...current.rooms,...incoming.rooms].map(map=>map.id));
+  const existing = new Set(current.rooms.map(map=>map.id));
+  const added = incoming.rooms.map(map=>{
+    const id = existing.has(map.id) ? unusedId(ids) : map.id;
+    const folderId = map.folderId && folderIds.get(map.folderId);
+    return {...map,id,...(folderId ? {folderId} : {})};
   });
-  return [...current, ...added];
+  return {rooms:[...current.rooms,...added],folders};
+}
+
+function unusedId(ids:Set<string>):string {
+  let id: string = crypto.randomUUID();
+  while (ids.has(id)) id = crypto.randomUUID();
+  ids.add(id);
+  return id;
 }

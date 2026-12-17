@@ -3,7 +3,7 @@ import test from 'node:test';
 import { newRoom, type PersonalBest, type StoredRoom } from '../domain/model.ts';
 import { defaultColors } from '../rendering/colors.ts';
 import { exportLibrary, mergeLibraries, readLibraryBackup } from './library-backup.ts';
-import { makeStored, loadRooms, saveRooms } from './repository.ts';
+import { makeStored, loadLibrary, saveLibrary } from './repository.ts';
 
 function sampleMap(best: PersonalBest): StoredRoom {
   const definition = {
@@ -34,10 +34,10 @@ test('library backup restores every record type, settings, stars and effective c
   });
 
   try {
-    assert.deepEqual(loadRooms(), []);
-    const restored = readLibraryBackup(exportLibrary(maps,palette));
-    saveRooms(mergeLibraries(loadRooms(),restored));
-    assert.deepEqual(loadRooms(), maps.map(map => ({
+    assert.deepEqual(loadLibrary().rooms, []);
+    const restored = readLibraryBackup(exportLibrary({rooms:maps,folders:[]},palette));
+    saveLibrary(mergeLibraries(loadLibrary(),restored));
+    assert.deepEqual(loadLibrary().rooms, maps.map(map => ({
       ...map,
       local:{...map.local,colors:{...palette,...map.local.colors}},
     })));
@@ -50,7 +50,7 @@ test('library backup restores every record type, settings, stars and effective c
 test('conflicting IDs retain both copies with their own records and colors', () => {
   const local = sampleMap({mode:'survival',seconds:25});
   const backup = sampleMap({mode:'survival',seconds:40});
-  const [existing, added] = mergeLibraries([local], [backup]);
+  const [existing, added] = mergeLibraries({rooms:[local],folders:[]}, {rooms:[backup],folders:[]}).rooms;
   assert.equal(existing, local);
   assert.notEqual(added.id, existing.id);
   assert.deepEqual(added.local, backup.local);
@@ -59,7 +59,27 @@ test('conflicting IDs retain both copies with their own records and colors', () 
 test('invalid backups reject the whole file and map JSON stays separate', () => {
   const valid = sampleMap({mode:'tracer',accuracy:99});
   const invalid = {...sampleMap({mode:'survival',seconds:22}),local:{lastDeath:null,colors:{wall:'bad'}}};
-  assert.throws(()=>readLibraryBackup(exportLibrary([valid,invalid],defaultColors)), /Map 2: Invalid map colors/);
-  assert.throws(()=>readLibraryBackup(exportLibrary([valid,valid],defaultColors)), /Duplicate map ID/);
+  assert.throws(()=>readLibraryBackup(exportLibrary({rooms:[valid,invalid],folders:[]},defaultColors)), /Map 2: Invalid map colors/);
+  assert.throws(()=>readLibraryBackup(exportLibrary({rooms:[valid,valid],folders:[]},defaultColors)), /Duplicate map ID/);
   assert.throws(()=>readLibraryBackup(JSON.stringify(valid.definition)), /library backup/);
+});
+
+test('folder backups restore membership and empty folders alongside existing folders', () => {
+  const folder = {id:'practice',name:'Practice'};
+  const empty = {id:'empty',name:'Later'};
+  const map = {...sampleMap({mode:'survival',seconds:15}),folderId:folder.id};
+  const current = {rooms:[],folders:[{...folder,name:'My maps'}]};
+  const backup = readLibraryBackup(exportLibrary({rooms:[map],folders:[folder,empty]},defaultColors));
+  const merged = mergeLibraries(current,backup);
+  assert.equal(merged.folders.length,3);
+  assert.equal(merged.folders[0].name,'My maps');
+  assert.deepEqual(merged.folders[2],empty);
+  assert.notEqual(merged.rooms[0].folderId,folder.id);
+  assert.equal(merged.rooms[0].folderId,merged.folders[1].id);
+
+  const legacy = JSON.parse(exportLibrary({rooms:[map],folders:[folder]},defaultColors));
+  legacy.version = 1;
+  delete legacy.folders;
+  delete legacy.maps[0].folderId;
+  assert.equal(readLibraryBackup(JSON.stringify(legacy)).rooms[0].folderId,undefined);
 });

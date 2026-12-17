@@ -1,7 +1,7 @@
 let startupError='';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
-import{cloneRoom,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
-import{loadRooms,makeStored,saveRooms}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
+import{cloneRoom,defaultNavigationGoal,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateRoom,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
+import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeWallEdge, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
@@ -10,6 +10,7 @@ import type {EditorOverlay} from './rendering/modes.ts';
 import {liveTraceAccuracy,traceAccuracy} from './simulation/trace-scoring.ts';
 import {bestAfterRun,sameCourse} from './rooms/personal-best.ts';
 import {exportLibrary,mergeLibraries,readLibraryBackup} from './rooms/library-backup.ts';
+import {maxFolderNameLength,removeFolder,type MapFolder,type MapLibrary} from './rooms/folders.ts';
 import {formatArenaDimensions} from './physics/world-units.ts';
 const button = (label:string, fn:()=>void, cls='', shortcut?:string) =>
   <button type="button" className={cls} aria-keyshortcuts={shortcut} onClick={fn}>
@@ -191,6 +192,56 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
       onMapClick(point,worldPerPixel,client);
     })}/>;
 }
+type FolderAction = {kind:'new'} | {kind:'edit'; folder:MapFolder} | {kind:'move'; map:StoredRoom};
+
+function FolderDialog({action,folders,onClose,onSave,onRemove}:{
+  action:FolderAction;
+  folders:MapFolder[];
+  onClose:()=>void;
+  onSave:(value:string)=>boolean;
+  onRemove?:()=>boolean;
+}){
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [value,setValue] = useState(action.kind==='move' ? action.map.folderId ?? '' :
+    action.kind==='edit' ? action.folder.name : '');
+  const [error,setError] = useState('');
+  const [removing,setRemoving] = useState(false);
+  useEffect(()=>{dialog.current?.showModal()},[]);
+
+  const moving = action.kind==='move';
+  const title = moving ? `Move ${action.map.definition.name}` :
+    action.kind==='new' ? 'New folder' : removing ? 'Remove folder?' : 'Folder settings';
+  function submit(event:React.FormEvent) {
+    event.preventDefault();
+    const saved = removing ? onRemove?.() : onSave(value.trim());
+    if (saved) onClose();
+    else setError('Browser storage is unavailable or full. The library was left unchanged.');
+  }
+
+  return <dialog ref={dialog} className="modal appearance" aria-labelledby="folder-dialog-title"
+    onCancel={event=>{event.preventDefault();onClose()}}>
+    <form onSubmit={submit}>
+      <h2 id="folder-dialog-title">{title}</h2>
+      {removing ? <p>Maps in this folder will move back to the main list.</p> : moving ?
+        <label>Folder<select autoFocus value={value} onChange={event=>setValue(event.currentTarget.value)}>
+          <option value="">No folder</option>
+          {folders.map(folder=><option key={folder.id} value={folder.id}>{folder.name}</option>)}
+        </select></label> :
+        <label>Folder name<input autoFocus required maxLength={maxFolderNameLength} value={value}
+          onChange={event=>setValue(event.currentTarget.value)}/></label>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        {onRemove && !removing && button('Remove folder',()=>{setRemoving(true);setError('')},'quiet')}
+        {button('Cancel',onClose)}
+        <button type="submit" disabled={!moving && !removing && !value.trim()}
+          className={removing ? 'danger' : 'primary'}>
+          {removing ? 'Remove folder' : moving ? 'Move map' : action.kind==='new' ? 'Create folder' : 'Save folder'}
+        </button>
+      </div>
+    </form>
+  </dialog>;
+}
+
 function LibraryExportConfirm({onConfirm,onClose}:{
   onConfirm:()=>void;
   onClose:()=>void;
@@ -200,7 +251,7 @@ function LibraryExportConfirm({onConfirm,onClose}:{
   return <dialog ref={dialog} className="modal appearance" aria-labelledby="library-export-title"
     aria-describedby="library-export-details" onCancel={event=>{event.preventDefault();onClose()}}>
     <h2 id="library-export-title">Export all maps?</h2>
-    <p id="library-export-details">This backup includes every map in your library, along with personal bests, stars, and colors.</p>
+    <p id="library-export-details">This backup includes every map in your library, along with folders, personal bests, stars, and colors.</p>
     <div className="actions">
       <button type="button" autoFocus onClick={onClose}>Cancel</button>
       {button('Export library',onConfirm,'primary')}
@@ -209,7 +260,7 @@ function LibraryExportConfirm({onConfirm,onClose}:{
 }
 
 function LibraryImport({onImport,onClose}:{
-  onImport:(maps:StoredRoom[])=>boolean;
+  onImport:(backup:MapLibrary)=>boolean;
   onClose:()=>void;
 }){
   const dialog = useRef<HTMLDialogElement>(null);
@@ -224,9 +275,9 @@ function LibraryImport({onImport,onClose}:{
     setReading(true);
     setError('');
     try {
-      const maps = readLibraryBackup(await file.text());
+      const backup = readLibraryBackup(await file.text());
       if (!dialog.current?.open) return;
-      if (onImport(maps)) onClose();
+      if (onImport(backup)) onClose();
       else setError('Browser storage is unavailable or full. The library was left unchanged.');
     } catch (error) {
       setError((error as Error).message);
@@ -239,7 +290,7 @@ function LibraryImport({onImport,onClose}:{
     onCancel={event=>{event.preventDefault();onClose()}}>
     <form onSubmit={submit}>
       <h2 id="library-import-title">Import library</h2>
-      <p>Maps from the backup will be added to your library. Existing maps will be kept.</p>
+      <p>Maps and folders from the backup will be added to your library. Existing maps will be kept.</p>
       <label>
         Library backup
         <input type="file" accept=".json,application/json" disabled={reading}
@@ -666,6 +717,10 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
       setError('Apply the JSON edits to the draft before saving.');
       return;
     }
+    if (gameMode==='tracer' && (draft.trace?.length ?? 0)<2) {
+      setError('Add a target trace before saving. Use Draw trace or Play to Create Trace.');
+      return;
+    }
     try { onSave(validateRoom(draft)); }
     catch (error) { setError((error as Error).message); }
   };
@@ -678,6 +733,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
       <h1>Edit {draft.name}</h1>
       <div className="actions">{button('Cancel',cancel)}{button('Save map',save,'primary')}</div>
     </header>
+    {error && <p className="error editor-error" role="alert">{error}</p>}
     <div className="editor-main">
       <section className="map-panel">
         <CanvasView room={draft} colors={colors} selected={sel} allowNavigation
@@ -739,7 +795,7 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
               {gameMode==='navigation' && button('Remove goal',()=>change(r=>{r.goal=null}))}
               {gameMode==='tracer' && draft.goal && button('Follow trace end',()=>change(r=>{r.goal=null}))}
             </> : gameMode==='navigation' && button('Add goal',()=>change(r=>{
-              r.goal={x:r.arena.width*.8,y:r.arena.height*.4,width:r.arena.width*.08,height:r.arena.height*.2};
+              r.goal=defaultNavigationGoal(r.arena);
             }))}
           </>}
           <h3>Walls</h3>
@@ -757,7 +813,6 @@ function Editor({stored,colors,onSave,onCancel,onRecordTrace}:{
             {button('Delete wall',()=>{change(r=>{r.obstacles=r.obstacles.filter(o=>o.id!==sel)});setSel(null)})}
           </div>}
         </>}
-        {error&&<p className="error">{error}</p>}
       </aside>
     </div>
     {pendingMode && <ModeChangeDialog draft={draft} next={pendingMode.mode}
@@ -817,8 +872,10 @@ function personalBestSummary(map:StoredRoom) {
   }
 }
 
-function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
-const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
+function App(){const[library,setLibrary]=useState<MapLibrary>(()=>{try{return loadLibrary()}catch(e){startupError=(e as Error).message;return{rooms:[],folders:[]}}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const {rooms,folders} = library;
+const [folderDialog,setFolderDialog] = useState<FolderAction|null>(null);
+const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
+const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(rooms:StoredRoom[],nextFolders=folders)=>{try{const next={rooms,folders:nextFolders};saveLibrary(next);setLibrary(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const mapColors = chosen?.local.colors;
 const colors = useMemo(()=>({...legacyColors,...mapColors}),[legacyColors,mapColors]);
 const chosenBest = chosen && personalBestSummary(chosen);
@@ -1070,11 +1127,42 @@ const deleteMap = (map:StoredRoom) => {
 const download = (map:StoredRoom) => downloadJSON(
   roomJSON(map.definition),map.definition.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.json',
 );
-const importLibrary = (maps:StoredRoom[]) => {
-  if (maps.length && !save(mergeLibraries(rooms,maps))) return false;
-  setMessage(maps.length ? `Imported ${maps.length} ${maps.length===1 ? 'map' : 'maps'}` : 'The backup contains no maps.');
+const importLibrary = (backup:MapLibrary) => {
+  const {rooms:maps,folders:incomingFolders} = backup;
+  const merged = mergeLibraries(library,backup);
+  if ((maps.length || incomingFolders.length) && !save(merged.rooms,merged.folders)) return false;
+  setMessage(maps.length ? `Imported ${maps.length} ${maps.length===1 ? 'map' : 'maps'}` : incomingFolders.length ? 'Folders imported.' : 'The backup is empty.');
   if (!rooms.length && maps.length) setSelectedId(maps[0].id);
   return true;
+};
+const renderMap = (map:StoredRoom) => {
+  const best = personalBestSummary(map);
+  return <li key={map.id} className={'map-entry '+(chosen?.id===map.id?'chosen':'')}>
+    <button type="button" className="room-row" aria-pressed={chosen?.id===map.id}
+      onClick={()=>setSelectedId(map.id)}>
+      <span className="map-row-title">
+        <span className="map-name">{map.definition.name}</span>
+        <span className="map-mode">{gameModeNames[modeFor(map.definition)]}</span>
+      </span>
+      {best && <span className="map-record">{best.label!=='Verification' && <>{best.label} </>}<strong>{best.value}</strong></span>}
+    </button>
+    <button type="button" className="map-star" aria-label={`Star ${map.definition.name}`}
+      aria-pressed={map.local.starred === true} title={map.local.starred ? 'Unstar map' : 'Star map'}
+      onClick={()=>{
+        if(update({...map,local:{...map.local,starred:!map.local.starred}}) && chosen) setSelectedId(chosen.id);
+      }}>
+      <span aria-hidden="true">{map.local.starred ? '★' : '☆'}</span>
+    </button>
+    <div className="actions compact map-actions" role="group" aria-label={`Actions for ${map.definition.name}`}>
+      {button('Play',()=>start(map),'primary')}
+      {button('Edit',()=>openEditor(map))}
+      {button('Player settings',()=>openPlayerSettings(map))}
+      {button('JSON',()=>openMapDialog(map,'json'))}
+      {button('Colors',()=>{setSelectedId(map.id);setModal('appearance')})}
+      {folders.length>0 && button('Move',()=>setFolderDialog({kind:'move',map}))}
+      {button('Delete',()=>openMapDialog(map,'delete'),'quiet')}
+    </div>
+  </li>;
 };
 return <>
   {screen==='home' && <div className="screen home">
@@ -1087,37 +1175,24 @@ return <>
             if(save([...rooms,map]))setSelectedId(map.id);
           },'side-brackets')}
           {button('Import map',()=>setModal('import'),'side-brackets')}
+          {button('New folder',()=>setFolderDialog({kind:'new'}),'side-brackets')}
         </div>
       </header>
       <ul className="room-list">
-        {orderedMaps.map(map=>{
-          const best = personalBestSummary(map);
-          return <li key={map.id} className={'map-entry '+(chosen?.id===map.id?'chosen':'')}>
-            <button type="button" className="room-row" aria-pressed={chosen?.id===map.id}
-              onClick={()=>setSelectedId(map.id)}>
-              <span className="map-row-title">
-                <span className="map-name">{map.definition.name}</span>
-                <span className="map-mode">{gameModeNames[modeFor(map.definition)]}</span>
-              </span>
-              {best && <span className="map-record">{best.label!=='Verification' && <>{best.label} </>}<strong>{best.value}</strong></span>}
-            </button>
-            <button type="button" className="map-star" aria-label={`Star ${map.definition.name}`}
-              aria-pressed={map.local.starred === true} title={map.local.starred ? 'Unstar map' : 'Star map'}
-              onClick={()=>{
-                if(update({...map,local:{...map.local,starred:!map.local.starred}}) && chosen) setSelectedId(chosen.id);
-              }}>
-              <span aria-hidden="true">{map.local.starred ? '★' : '☆'}</span>
-            </button>
-            <div className="actions compact map-actions" role="group" aria-label={`Actions for ${map.definition.name}`}>
-              {button('Play',()=>start(map),'primary')}
-              {button('Edit',()=>openEditor(map))}
-              {button('Player settings',()=>openPlayerSettings(map))}
-              {button('JSON',()=>openMapDialog(map,'json'))}
-              {button('Colors',()=>{setSelectedId(map.id);setModal('appearance')})}
-              {button('Delete',()=>openMapDialog(map,'delete'),'quiet')}
+        {orderedMaps.filter(map=>!map.folderId).map(renderMap)}
+        {folders.map(folder=><li className="map-folder" key={folder.id}>
+          <details open>
+            <summary>{folder.name}</summary>
+            <div className="folder-contents">
+              <div className="actions compact">
+                {button('Folder settings',()=>setFolderDialog({kind:'edit',folder}))}
+              </div>
+              <ul>
+                {orderedMaps.filter(map=>map.folderId===folder.id).map(renderMap)}
+              </ul>
             </div>
-          </li>;
-        })}
+          </details>
+        </li>)}
       </ul>
       <div className="actions compact library-backup" role="group" aria-label="Library backup">
         {button('Export library',()=>setModal('library-export'),'side-brackets')}
@@ -1144,9 +1219,24 @@ return <>
       </> : <p className="empty">Create or import a map to begin.</p>}
     </main>
   </div>}
+  {folderDialog && <FolderDialog action={folderDialog} folders={folders}
+    onClose={()=>setFolderDialog(null)}
+    onSave={value=>{
+      if (folderDialog.kind==='move') {
+        return update({...folderDialog.map,folderId:value || undefined});
+      }
+      if (folderDialog.kind==='new') {
+        return save(rooms,[...folders,{id:crypto.randomUUID(),name:value}]);
+      }
+      return save(rooms,folders.map(folder=>folder.id===folderDialog.folder.id ? {...folder,name:value} : folder));
+    }}
+    onRemove={folderDialog.kind==='edit' ? ()=>{
+      const next = removeFolder(library,folderDialog.folder.id);
+      return save(next.rooms,next.folders);
+    } : undefined}/>}
   {modal==='library-export' && <LibraryExportConfirm onClose={()=>setModal(null)}
     onConfirm={()=>{
-      downloadJSON(exportLibrary(rooms,legacyColors),'pltrainer-library.json');
+      downloadJSON(exportLibrary(library,legacyColors),'pltrainer-library.json');
       setModal(null);
     }}/>}
   {actionMap && (modal==='json' || modal==='delete') &&
@@ -1162,7 +1252,9 @@ return <>
   {screen==='editor' && chosen && <div hidden={recording!==null}>
     <Editor key={chosen.id} stored={chosen} colors={colors} onRecordTrace={startRecording}
       onSave={definition=>{
-        if(saveDefinition(chosen,definition))setScreen(returnScreen);
+        if (saveDefinition(chosen,definition)) {
+          setScreen(modeFor(chosen.definition)===modeFor(definition) ? returnScreen : 'home');
+        }
       }} onCancel={()=>setScreen(returnScreen)}/>
   </div>}
   {playing && run && <div className="screen game">

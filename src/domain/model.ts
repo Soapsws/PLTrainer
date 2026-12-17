@@ -23,7 +23,7 @@ export type PersonalBest =
   | {mode:'tracer'; accuracy:number}
   | {mode:'navigation'};
 export type RoomLocalState = { lastDeath: Point | null; starred?: boolean; personalBest?: PersonalBest; colors?: Partial<Colors> };
-export type StoredRoom = { id: string; definition: RoomDefinition; local: RoomLocalState };
+export type StoredRoom = { id: string; folderId?: string; definition: RoomDefinition; local: RoomLocalState };
 export const directions: Direction[] = ['up','down','left','right'];
 export const vector: Record<Direction, Point> = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
 export function cloneRoom(room: RoomDefinition): RoomDefinition { return structuredClone(room); }
@@ -32,10 +32,14 @@ export function newRoom(name = 'Untitled room'): RoomDefinition { return {schema
 export function modeFor(room: RoomDefinition): GameMode {
   return room.mode ?? (room.goal ? 'navigation' : 'freestyle');
 }
+export function defaultNavigationGoal({width,height}:RoomDefinition['arena']):Rect {
+  return {x:width*.8,y:height*.4,width:width*.08,height:height*.2};
+}
+
 export function switchRoomMode(room: RoomDefinition, mode: GameMode) {
   if (mode === modeFor(room)) return;
   room.mode = mode;
-  room.goal = null;
+  room.goal = mode === 'navigation' ? defaultNavigationGoal(room.arena) : null;
   delete room.trace;
   delete room.traceDifficulty;
   delete room.hotspots;

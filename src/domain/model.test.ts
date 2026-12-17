@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {cloneRoom,gameModes,modeFor,newRoom,roomJSON,switchRoomMode,validateRoom} from './model.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {cloneRoom,defaultNavigationGoal,gameModes,modeFor,newRoom,roomJSON,switchRoomMode,validateRoom} from './model.ts';
 test('room JSON strips unrelated fields and preserves fractional geometry',()=>{const source:any=newRoom();source.obstacles[0].x=14.125;source.runConfig={startingLength:99};source.obstacles[0].script='bad';const result=validateRoom(source);assert.equal(result.obstacles[0].x,14.125);assert.equal((result as any).runConfig,undefined);assert.equal((result.obstacles[0] as any).script,undefined);assert.deepEqual(validateRoom(JSON.parse(roomJSON(result))),result)});
 test('invalid import rejects without changing source',()=>{const source=newRoom(),before=JSON.stringify(source);source.obstacles[0].id=source.obstacles[1].id;assert.throws(()=>validateRoom(source),/unique/);assert.notEqual(JSON.stringify(source),before)});
 
@@ -30,15 +30,17 @@ test('each gamemode transition removes its dedicated geometry and preserves shar
       const draft = cloneRoom(original);
       switchRoomMode(draft,to);
       assert.equal(modeFor(draft),to);
-      assert.equal(draft.goal,null);
+      assert.deepEqual(draft.goal,to==='navigation' ? defaultNavigationGoal(shared.arena) : null);
       assert.equal('trace' in draft,false);
       assert.equal('traceDifficulty' in draft,false);
       assert.equal(draft.hotspots?.length,to==='survival' ? 3 : undefined);
       assert.ok(draft.hotspots?.every(spot=>spot.id!=='test') ?? true);
-      const {mode,hotspots:preplaced,...remaining} = draft;
-      assert.deepEqual(remaining,shared);
+      if (to!=='tracer') assert.equal(modeFor(validateRoom(draft)),to);
+      const {mode,hotspots:preplaced,goal:replacementGoal,...remaining} = draft;
+      const {goal:sharedGoal,...sharedFields} = shared;
+      assert.deepEqual(remaining,sharedFields);
       switchRoomMode(draft,from);
-      assert.equal(draft.goal,null);
+      assert.deepEqual(draft.goal,from==='navigation' ? defaultNavigationGoal(shared.arena) : null);
       assert.equal('trace' in draft,false);
       assert.equal(draft.hotspots?.length,from==='survival' ? 3 : undefined);
     }

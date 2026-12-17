@@ -58,6 +58,10 @@ h4 { font-size: 13px; }
 .library-backup { flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 10px; }
 .library-header { flex-wrap: wrap; flex-shrink: 0; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
 .room-list { flex: 1; min-height: 0; display: grid; align-content: start; gap: 8px; overflow: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }
+.map-folder { border-top: 1px solid var(--border); }
+.map-folder summary { padding: 8px 10px; cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.folder-contents { padding: 0 0 8px 12px; border-left: 1px solid var(--border); }
+.folder-contents ul { display: grid; gap: 8px; padding: 0; margin: 6px 0 0; list-style: none; }
 .map-entry, .preview {
   --corner-color: #515660;
   --corner: linear-gradient(var(--corner-color),var(--corner-color));
