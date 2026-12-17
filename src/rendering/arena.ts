@@ -129,10 +129,15 @@ export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Co
       ctx.stroke();
     }
     if (!wall.boostable) {
+      ctx.save();
       ctx.strokeStyle = '#fff';
-      ctx.lineWidth = Math.max(1.25*pixel,wall.height*.45);
-      ctx.setLineDash([6*pixel,5*pixel]);
+      ctx.lineWidth = Math.max(2*pixel,wall.height*.4);
+      ctx.lineCap = 'round';
+      ctx.setLineDash([14*pixel,13*pixel]);
+      ctx.shadowColor = '#65dfff';
+      ctx.shadowBlur = 5*pixel*t.scale;
       ctx.stroke();
+      ctx.restore();
     }
     if (editor && selected) {
       ctx.strokeStyle = '#fff6a5';
