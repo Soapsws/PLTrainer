@@ -1365,6 +1365,7 @@ return <>
           <span>Starting in</span> <strong>{countdownRemaining}</strong>
         </div>}
         <div className="actions compact">
+          {!run.result && <span className="boost-shortcut">Boost <em>(Shift)</em></span>}
           {button(displayModeLabels[nextDisplayMode(displayMode)],()=>setDisplayMode(nextDisplayMode),'','X')}
           <button type="button" aria-keyshortcuts="I" aria-expanded={diagnosticsOpen} aria-controls="game-diagnostics"
             onClick={()=>setDiagnosticsOpen(open=>!open)}>Diagnostics <em>(I)</em></button>
