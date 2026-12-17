@@ -68,3 +68,13 @@ test('self collision includes a tail that remains anchored while growing', () =>
   assert.equal(collide(motion, arena, [], null, body), null);
   assert.equal(collide(motion, arena, [], null, body, ()=>0)?.detail, 'self');
 });
+
+test('self collision ignores departure from the attached corner but detects travel into it', () => {
+  const corner = {x:5,y:5};
+  const body = [corner,corner,{x:4,y:5}];
+  const arena = {width:10,height:10};
+  const collide = calibratedProfile.collision.firstCollision;
+  assert.equal(collide({from:corner,to:{x:5,y:6}},arena,[],null,body),null);
+  assert.deepEqual(collide({from:corner,to:{x:4.9,y:5}},arena,[],null,body),
+    {fraction:0,kind:'death',detail:'self'});
+});

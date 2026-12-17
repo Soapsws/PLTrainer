@@ -14,15 +14,13 @@ export function paintGoal(ctx:CanvasRenderingContext2D, goal:Rect, pixel:number,
 }
 
 export function paintTraceRecording(ctx:CanvasRenderingContext2D, run:SimulationState, pixel:number, color:string) {
-  if (!run.recordedPath) return;
-  const points = run.result ? run.recordedPath : [...run.recordedPath,run.head];
-  if (points.length < 2) return;
+  if (!run.result || !run.recordedPath || run.recordedPath.length < 2) return;
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = 2 * pixel;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  strokeRoute(ctx,points);
+  strokeRoute(ctx,run.recordedPath);
   ctx.restore();
 }
 

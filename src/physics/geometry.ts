@@ -20,20 +20,11 @@ export function nearestOnSegment(point: Point, a: Point, b: Point): Point {
 
 /** Swept head versus an axis-aligned body segment. Parallel overlap is handled. */
 export function segmentIntersectionFraction(a: Point,b: Point,c: Point,d: Point): number | null {
-  const dx=b.x-a.x,dy=b.y-a.y,ex=d.x-c.x,ey=d.y-c.y;
-  const cross=dx*ey-dy*ex;
-  if (Math.abs(cross)>1e-12) {
-    const qx=c.x-a.x,qy=c.y-a.y;
-    const t=(qx*ey-qy*ex)/cross,u=(qx*dy-qy*dx)/cross;
-    return t>=0&&t<=1&&u>=0&&u<=1?t:null;
-  }
-  if (Math.abs((c.x-a.x)*dy-(c.y-a.y)*dx)>1e-12) return null;
-  const length2=dx*dx+dy*dy;
-  if(length2===0) return null;
-  const tc=((c.x-a.x)*dx+(c.y-a.y)*dy)/length2;
-  const td=((d.x-a.x)*dx+(d.y-a.y)*dy)/length2;
-  const enter=Math.max(0,Math.min(tc,td)),exit=Math.min(1,Math.max(tc,td));
-  return enter<=exit?enter:null;
+  const x=Math.min(c.x,d.x), right=Math.max(c.x,d.x);
+  const y=Math.min(c.y,d.y), bottom=Math.max(c.y,d.y);
+  if (Math.max(a.x,b.x)<x || Math.min(a.x,b.x)>right ||
+      Math.max(a.y,b.y)<y || Math.min(a.y,b.y)>bottom) return null;
+  return segmentRectFraction(a,b,{x,y,width:right-x,height:bottom-y});
 }
 
 export function firstCollision(m:Motion,arena:{width:number;height:number},obstacles:Obstacle[],goal:Rect|null,body:Point[],tailTravelAfter:(distance:number)=>number = distance=>distance):Hit|null {
@@ -47,7 +38,7 @@ export function firstCollision(m:Motion,arena:{width:number;height:number},obsta
   if(b.y<=0&&b.y<a.y) offer(-a.y/dy,'death','arena');
   if(b.y>=arena.height&&b.y>a.y) offer((arena.height-a.y)/dy,'death','arena');
   for(const o of obstacles){const t=segmentRectFraction(a,b,o);if(t!==null)offer(t,'death',o.id)}
-  // Skip the head segment and its adjacent corner segment, as in Dalrae.
+  // Ignore the common endpoint when the head leaves the attached segment.
   // Old tail portions that have moved away by the contact time are excluded.
   const stepDistance=Math.hypot(dx,dy);
   let totalLength=0;
@@ -55,9 +46,10 @@ export function firstCollision(m:Motion,arena:{width:number;height:number},obsta
   let pathDistance=0;
   for(let i=0;i<body.length-1;i++){
     const c=body[i],d=body[i+1],segmentLength=Math.hypot(d.x-c.x,d.y-c.y);
-    if(i>1&&segmentLength>0){
+    if(stepDistance>0&&segmentLength>0){
       const t=segmentIntersectionFraction(a,b,c,d);
-      if(t!==null){
+      const leavingAttachedSegment = pathDistance===0 && t===0 && dx*(d.x-c.x)+dy*(d.y-c.y)<=0;
+      if(t!==null&&!leavingAttachedSegment){
         const contact={x:a.x+dx*t,y:a.y+dy*t};
         const along=Math.hypot(contact.x-c.x,contact.y-c.y);
         const tailTravel = tailTravelAfter(stepDistance * t);

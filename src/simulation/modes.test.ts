@@ -237,6 +237,25 @@ test('trace recording uses the shared spawn and stores executed corners after th
   assert.ok(traceAccuracy(attempt.trace!) > 99.99);
 });
 
+test('trace recording stops at the live body and can cross the route after the tail has cleared', () => {
+  const tightLoop = createTraceRecording(openRoom());
+  queueDirection(tightLoop,'down',.2);
+  queueDirection(tightLoop,'left',.4);
+  queueDirection(tightLoop,'up',.65);
+  advanceTo(tightLoop,1);
+  assert.equal(tightLoop.result?.detail,'self');
+  assert.ok(Math.abs(tightLoop.head.y-10)<1e-10);
+  assert.deepEqual(tightLoop.recordedPath?.at(-1),tightLoop.head);
+
+  const wideLoop = createTraceRecording(openRoom());
+  queueDirection(wideLoop,'down',1);
+  queueDirection(wideLoop,'left',2);
+  queueDirection(wideLoop,'up',3.1);
+  advanceTo(wideLoop,4.5);
+  assert.equal(wideLoop.result,null);
+  assert.ok(wideLoop.head.y<10);
+});
+
 test('a recording that hits a wall stays ended and retry starts with a clean path',()=>{
   const draft = {...openRoom(),arena:{width:10,height:20}};
   const run = createTraceRecording(draft);

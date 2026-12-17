@@ -1441,6 +1441,9 @@ return <>
     <div className="game-map">
       <CanvasView room={run.room} run={run} drawRef={paintRunRef} resetViewRef={resetRunViewRef} displayMode={displayMode} colors={colors}/>
     </div>
+    {countdownRemaining>0 && !run.result && <div className="game-countdown" role="status">
+      <span>Starting in</span><strong>{countdownRemaining}</strong>
+    </div>}
     <aside className={`game-overlay${run.result ? ' game-overlay-expanded' : ''}`} aria-label="Run controls">
       <header className="game-hud">
         <dl className="game-status">
@@ -1449,9 +1452,6 @@ return <>
             <div><dt>Time:</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
           {run.trace && <div><dt>Accuracy:</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
         </dl>
-        {countdownRemaining>0 && !run.result && <div className="game-countdown" role="status">
-          <span>Starting in</span> <strong>{countdownRemaining}</strong>
-        </div>}
         <div className="actions compact">
           {!run.result && <span className="boost-shortcut">Boost <em>(Shift)</em></span>}
           {button(displayModeLabels[nextDisplayMode(displayMode)],()=>setDisplayMode(nextDisplayMode),'','X')}
