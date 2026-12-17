@@ -29,7 +29,7 @@ test('Pro penalizes a wide final turn on Wall Stake before reaching the goal', (
     sampleTrace(trace,from,{x:goal.x,y:from.y},distance,goal.x-from.x);
     const final = traceAccuracy(trace);
     if (offset===0) assert.equal(final,100);
-    else assert.ok(final>84 && final<86);
+    else assert.ok(final>91 && final<93);
     assert.ok(Math.abs(final-beforeGoal)<.5,`Live ${beforeGoal}%, final ${final}%`);
   }
 });

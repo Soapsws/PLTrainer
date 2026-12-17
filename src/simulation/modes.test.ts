@@ -117,17 +117,17 @@ test('Tracer difficulty changes both the full-credit band and falloff for parall
   assert.equal(score(.019).live,100);
   assert.equal(score(.019).final.toFixed(2),'66.67');
   assert.deepEqual(score(.035),score(.035,'medium'));
-  assert.equal(score(.035).live.toFixed(2),'95.41');
-  assert.equal(score(.035).final.toFixed(2),'63.61');
+  assert.equal(score(.035).live.toFixed(2),'96.48');
+  assert.equal(score(.035).final.toFixed(2),'64.32');
 
-  const cutoffs = [.145,.09,.045,.018];
+  const cutoffs = [.145,.10,.045,.034];
   for (const [index,difficulty] of traceDifficulties.entries()) {
     assert.equal(score(0,difficulty).live,100);
     assert.deepEqual(score(cutoffs[index]+.001,difficulty),{live:0,final:0});
   }
   assert.deepEqual(traceDifficulties.map(difficulty=>score(.035,difficulty).live.toFixed(1)),
-    ['100.0','95.4','44.7','0.0']);
-  assert.equal(score(.015,'pro').live.toFixed(1),'15.0');
+    ['100.0','96.5','44.7','0.0']);
+  assert.equal(score(.015,'pro').live.toFixed(1),'76.1');
 });
 
 test('Tracer grades the first pass against its own leg beside a later parallel leg',()=>{
@@ -136,7 +136,7 @@ test('Tracer grades the first pass against its own leg beside a later parallel l
   ]});
   const trace = createRun(map).trace!;
   sampleTrace(trace,{x:8,y:8.05},{x:14,y:8.05},0,6);
-  assert.equal(liveTraceAccuracy(trace)?.toFixed(2),'81.63');
+  assert.equal(liveTraceAccuracy(trace)?.toFixed(2),'85.94');
   assert.ok(traceAccuracy(trace)<50);
 });
 

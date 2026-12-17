@@ -6,12 +6,12 @@ const finishProgressTolerance = 1;
 const distanceEpsilon = 1e-10;
 const grading: Record<TraceDifficulty,{fullCredit:number;zeroCredit:number;missWeight:number}> = {
   easy:{fullCredit:.04,zeroCredit:.145,missWeight:1},
-  medium:{fullCredit:.02,zeroCredit:.09,missWeight:1},
+  medium:{fullCredit:.02,zeroCredit:.10,missWeight:1},
   hard:{fullCredit:.006,zeroCredit:.045,missWeight:1},
-  pro:{fullCredit:0,zeroCredit:.018,missWeight:2.5},
+  pro:{fullCredit:0,zeroCredit:.034,missWeight:1.3},
 };
 
-export const traceScoringVersion = 4;
+export const traceScoringVersion = 7;
 
 type PathSample = Point & { direction:Point };
 export type TraceRun = {
