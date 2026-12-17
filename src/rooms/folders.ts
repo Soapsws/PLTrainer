@@ -1,7 +1,7 @@
 import type { StoredRoom } from '../domain/model.ts';
 
 export type MapFolder = {id:string; name:string};
-export type MapLibrary = {rooms:StoredRoom[]; folders:MapFolder[]};
+export type MapLibrary = {rooms:StoredRoom[]; folders:MapFolder[]; installedPrebuiltMaps?:string[]};
 export const maxFolderNameLength = 60;
 
 export function readFolders(value:unknown = []):MapFolder[] {
@@ -17,8 +17,13 @@ export function readFolders(value:unknown = []):MapFolder[] {
   });
 }
 
+export function readInstalledPrebuiltMaps(value:unknown):string[]|undefined {
+  return Array.isArray(value) ? value.filter((id):id is string=>typeof id==='string') : undefined;
+}
+
 export function removeFolder(library:MapLibrary, id:string):MapLibrary {
   return {
+    ...library,
     folders:library.folders.filter(folder=>folder.id!==id),
     rooms:library.rooms.map(room=>room.folderId===id ? {...room,folderId:undefined} : room),
   };

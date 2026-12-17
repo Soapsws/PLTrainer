@@ -13,6 +13,7 @@ import {liveTraceAccuracy,traceAccuracy} from './simulation/trace-scoring.ts';
 import {bestAfterRun,sameCourse} from './rooms/personal-best.ts';
 import {exportLibrary,mergeLibraries,readLibraryBackup} from './rooms/library-backup.ts';
 import {maxFolderNameLength,removeFolder,type MapFolder,type MapLibrary} from './rooms/folders.ts';
+import {installPrebuiltMaps} from './rooms/prebuilt.ts';
 import {formatArenaDimensions} from './physics/world-units.ts';
 const button = (label:string, fn:()=>void, cls='', shortcut?:string) =>
   <button type="button" className={cls} aria-keyshortcuts={shortcut} onClick={fn}>
@@ -1016,10 +1017,27 @@ function personalBestSummary(map:StoredRoom) {
   }
 }
 
-function App(){const[library,setLibrary]=useState<MapLibrary>(()=>{try{return loadLibrary()}catch(e){startupError=(e as Error).message;return{rooms:[],folders:[]}}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const {rooms,folders} = library;
+function loadInitialLibrary():MapLibrary {
+  let saved:MapLibrary;
+  try {
+    saved = loadLibrary();
+  } catch (error) {
+    startupError = (error as Error).message;
+    return {rooms:[],folders:[]};
+  }
+
+  const installed = installPrebuiltMaps(saved);
+  if (installed!==saved) {
+    try { saveLibrary(installed); }
+    catch (error) { startupError = (error as Error).message; }
+  }
+  return installed;
+}
+
+function App(){const[library,setLibrary]=useState(loadInitialLibrary),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const {rooms,folders} = library;
 const [folderDialog,setFolderDialog] = useState<FolderAction|null>(null);
 const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
-const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(rooms:StoredRoom[],nextFolders=folders)=>{try{const next={rooms,folders:nextFolders};saveLibrary(next);setLibrary(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
+const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(rooms:StoredRoom[],nextFolders=folders,installedPrebuiltMaps=library.installedPrebuiltMaps)=>{try{const next={rooms,folders:nextFolders,installedPrebuiltMaps};saveLibrary(next);setLibrary(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const mapColors = chosen?.local.colors;
 const colors = useMemo(()=>({...legacyColors,...mapColors}),[legacyColors,mapColors]);
 const chosenBest = chosen && personalBestSummary(chosen);
@@ -1310,7 +1328,8 @@ const download = (map:StoredRoom) => downloadJSON(
 const importLibrary = (backup:MapLibrary) => {
   const {rooms:maps,folders:incomingFolders} = backup;
   const merged = mergeLibraries(library,backup);
-  if ((maps.length || incomingFolders.length) && !save(merged.rooms,merged.folders)) return false;
+  if ((maps.length || incomingFolders.length || backup.installedPrebuiltMaps?.length) &&
+      !save(merged.rooms,merged.folders,merged.installedPrebuiltMaps)) return false;
   setMessage(maps.length ? `Imported ${maps.length} ${maps.length===1 ? 'map' : 'maps'}` : incomingFolders.length ? 'Folders imported.' : 'The backup is empty.');
   if (!rooms.length && maps.length) setSelectedId(maps[0].id);
   return true;

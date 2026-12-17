@@ -1,6 +1,6 @@
 import { modeFor, newRoom, validateRoom, type StoredRoom } from '../domain/model.ts';
 
-import { readFolders, type MapLibrary } from './folders.ts';
+import { readFolders, readInstalledPrebuiltMaps, type MapLibrary } from './folders.ts';
 import { readPersonalBest } from './personal-best.ts';
 import { readColorOverrides } from '../rendering/colors.ts';
 
@@ -51,15 +51,16 @@ export function loadLibrary(): MapLibrary {
         },
       };
     });
-    return {rooms,folders};
+    const installedPrebuiltMaps = readInstalledPrebuiltMaps(saved.installedPrebuiltMaps);
+    return {rooms,folders,...(installedPrebuiltMaps && {installedPrebuiltMaps})};
   } catch {
     throw new Error('Saved maps could not be read. Existing browser data was left untouched.');
   }
 }
 
-export function saveLibrary({rooms,folders}: MapLibrary) {
+export function saveLibrary({rooms,folders,installedPrebuiltMaps}: MapLibrary) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({version:libraryVersion,rooms,folders}));
+    localStorage.setItem(KEY, JSON.stringify({version:libraryVersion,rooms,folders,installedPrebuiltMaps}));
   } catch {
     throw new Error('Browser storage is unavailable or full. Changes are not saved.');
   }

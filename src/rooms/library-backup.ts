@@ -1,17 +1,17 @@
 import { modeFor, validateRoom, type Point, type StoredRoom } from '../domain/model.ts';
 import { readColorOverrides, type Colors } from '../rendering/colors.ts';
-import { readFolders, type MapLibrary } from './folders.ts';
+import { readFolders, readInstalledPrebuiltMaps, type MapLibrary } from './folders.ts';
 import { readPersonalBest } from './personal-best.ts';
 
 const format = 'pltrainer-library';
 const version = 2;
 
-export function exportLibrary({rooms,folders}: MapLibrary, baseColors: Colors): string {
+export function exportLibrary({rooms,folders,installedPrebuiltMaps}: MapLibrary, baseColors: Colors): string {
   const maps = rooms.map(map => ({
     ...map,
     local: {...map.local, colors: {...baseColors, ...map.local.colors}},
   }));
-  return JSON.stringify({format, version, maps, folders}, null, 2) + '\n';
+  return JSON.stringify({format, version, maps, folders, installedPrebuiltMaps}, null, 2) + '\n';
 }
 
 function readMap(value: unknown): StoredRoom {
@@ -85,7 +85,8 @@ export function readLibraryBackup(text: string): MapLibrary {
       throw new Error(`Map ${index + 1}: ${(error as Error).message}`);
     }
   });
-  return {rooms,folders};
+  const installedPrebuiltMaps = readInstalledPrebuiltMaps('installedPrebuiltMaps' in backup ? backup.installedPrebuiltMaps : undefined);
+  return {rooms,folders,...(installedPrebuiltMaps && {installedPrebuiltMaps})};
 }
 
 export function mergeLibraries(current:MapLibrary, incoming:MapLibrary):MapLibrary {
@@ -109,7 +110,8 @@ export function mergeLibraries(current:MapLibrary, incoming:MapLibrary):MapLibra
     const folderId = map.folderId && folderIds.get(map.folderId);
     return {...map,id,...(folderId ? {folderId} : {})};
   });
-  return {rooms:[...current.rooms,...added],folders};
+  const installedPrebuiltMaps = [...new Set([...(current.installedPrebuiltMaps ?? []),...(incoming.installedPrebuiltMaps ?? [])])];
+  return {rooms:[...current.rooms,...added],folders,...(installedPrebuiltMaps.length ? {installedPrebuiltMaps} : {})};
 }
 
 function unusedId(ids:Set<string>):string {
