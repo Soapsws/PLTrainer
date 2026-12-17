@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { newRoom, type PersonalBest, type StoredRoom } from '../domain/model.ts';
+import { defaultColors } from '../rendering/colors.ts';
+import { exportLibrary, mergeLibraries, readLibraryBackup } from './library-backup.ts';
+import { makeStored, loadRooms, saveRooms } from './repository.ts';
+
+function sampleMap(best: PersonalBest): StoredRoom {
+  const definition = {
+    ...newRoom(best.mode),
+    mode: best.mode,
+    startingScore: 1200,
+    latencyMs: 30,
+    goal: best.mode === 'navigation' ? {x:35,y:5,width:2,height:2} : null,
+    ...(best.mode === 'tracer' ? {trace:[{x:5,y:14},{x:12,y:14}]} : {}),
+  };
+  const map = makeStored(definition, best.mode);
+  map.local = {starred: true, personalBest: best, colors: {body:'#ff8866'}, lastDeath: {x:14,y:14}};
+  return map;
+}
+
+test('library backup restores every record type, settings, stars and effective colors in fresh storage', () => {
+  const maps = [
+    sampleMap({mode:'navigation'}),
+    sampleMap({mode:'tracer',accuracy:98.75}),
+    sampleMap({mode:'survival',seconds:21.5}),
+  ];
+  const palette = {...defaultColors, wallBorder:'#aa44ff'};
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const device = new Map<string,string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable:true,
+    value:{getItem:(key:string)=>device.get(key),setItem:(key:string,value:string)=>device.set(key,value)},
+  });
+
+  try {
+    assert.deepEqual(loadRooms(), []);
+    const restored = readLibraryBackup(exportLibrary(maps,palette));
+    saveRooms(mergeLibraries(loadRooms(),restored));
+    assert.deepEqual(loadRooms(), maps.map(map => ({
+      ...map,
+      local:{...map.local,colors:{...palette,...map.local.colors}},
+    })));
+  } finally {
+    if (original) Object.defineProperty(globalThis,'localStorage',original);
+    else delete (globalThis as Partial<typeof globalThis>).localStorage;
+  }
+});
+
+test('conflicting IDs retain both copies with their own records and colors', () => {
+  const local = sampleMap({mode:'survival',seconds:25});
+  const backup = sampleMap({mode:'survival',seconds:40});
+  const [existing, added] = mergeLibraries([local], [backup]);
+  assert.equal(existing, local);
+  assert.notEqual(added.id, existing.id);
+  assert.deepEqual(added.local, backup.local);
+});
+
+test('invalid backups reject the whole file and map JSON stays separate', () => {
+  const valid = sampleMap({mode:'tracer',accuracy:99});
+  const invalid = {...sampleMap({mode:'survival',seconds:22}),local:{lastDeath:null,colors:{wall:'bad'}}};
+  assert.throws(()=>readLibraryBackup(exportLibrary([valid,invalid],defaultColors)), /Map 2: Invalid map colors/);
+  assert.throws(()=>readLibraryBackup(exportLibrary([valid,valid],defaultColors)), /Duplicate map ID/);
+  assert.throws(()=>readLibraryBackup(JSON.stringify(valid.definition)), /library backup/);
+});

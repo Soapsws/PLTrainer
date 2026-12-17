@@ -9,6 +9,7 @@ import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,
 import type {EditorOverlay} from './rendering/modes.ts';
 import {liveTraceAccuracy,traceAccuracy} from './simulation/trace-scoring.ts';
 import {bestAfterRun,sameCourse} from './rooms/personal-best.ts';
+import {exportLibrary,mergeLibraries,readLibraryBackup} from './rooms/library-backup.ts';
 import {formatArenaDimensions} from './physics/world-units.ts';
 const button = (label:string, fn:()=>void, cls='', shortcut?:string) =>
   <button type="button" className={cls} aria-keyshortcuts={shortcut} onClick={fn}>
@@ -190,6 +191,61 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
       onMapClick(point,worldPerPixel,client);
     })}/>;
 }
+function LibraryImport({onImport,onClose}:{
+  onImport:(maps:StoredRoom[])=>boolean;
+  onClose:()=>void;
+}){
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [file,setFile] = useState<File|null>(null);
+  const [error,setError] = useState('');
+  const [reading,setReading] = useState(false);
+  useEffect(()=>{dialog.current?.showModal()},[]);
+
+  async function submit(event:React.FormEvent) {
+    event.preventDefault();
+    if (!file || reading) return;
+    setReading(true);
+    setError('');
+    try {
+      const maps = readLibraryBackup(await file.text());
+      if (!dialog.current?.open) return;
+      if (onImport(maps)) onClose();
+      else setError('Browser storage is unavailable or full. The library was left unchanged.');
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setReading(false);
+    }
+  }
+
+  return <dialog ref={dialog} className="modal appearance" aria-labelledby="library-import-title"
+    onCancel={event=>{event.preventDefault();onClose()}}>
+    <form onSubmit={submit}>
+      <h2 id="library-import-title">Import library</h2>
+      <p>Maps from the backup will be added to your library. Existing maps will be kept.</p>
+      <label>
+        Library backup
+        <input type="file" accept=".json,application/json" disabled={reading}
+          onChange={event=>{setFile(event.currentTarget.files?.[0] ?? null);setError('')}}/>
+      </label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        {button('Cancel',onClose)}
+        <button type="submit" className="primary" disabled={!file || reading}>Import library</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
+function downloadJSON(text:string,filename:string) {
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  link.href=url;
+  link.download=filename;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 function Appearance({room,colors,onChange,onClose}:{
   room:RoomDefinition;
   colors:Colors;
@@ -744,7 +800,7 @@ function personalBestSummary(map:StoredRoom) {
   }
 }
 
-function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
+function App(){const[rooms,setRooms]=useState<StoredRoom[]>(()=>{try{return loadRooms()}catch(e){startupError=(e as Error).message;return[]}}),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(next:StoredRoom[])=>{try{saveRooms(next);setRooms(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const mapColors = chosen?.local.colors;
 const colors = useMemo(()=>({...legacyColors,...mapColors}),[legacyColors,mapColors]);
@@ -994,13 +1050,14 @@ const deleteMap = (map:StoredRoom) => {
   if (chosen?.id===map.id) setSelectedId(null);
   closeMapDialog();
 };
-const download = (map:StoredRoom) => {
-  const link = document.createElement('a');
-  const url = URL.createObjectURL(new Blob([roomJSON(map.definition)],{type:'application/json'}));
-  link.href=url;
-  link.download=map.definition.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.json';
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
+const download = (map:StoredRoom) => downloadJSON(
+  roomJSON(map.definition),map.definition.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.json',
+);
+const importLibrary = (maps:StoredRoom[]) => {
+  if (maps.length && !save(mergeLibraries(rooms,maps))) return false;
+  setMessage(maps.length ? `Imported ${maps.length} ${maps.length===1 ? 'map' : 'maps'}` : 'The backup contains no maps.');
+  if (!rooms.length && maps.length) setSelectedId(maps[0].id);
+  return true;
 };
 return <>
   {screen==='home' && <div className="screen home">
@@ -1045,6 +1102,10 @@ return <>
           </li>;
         })}
       </ul>
+      <div className="actions compact library-backup" role="group" aria-label="Library backup">
+        {button('Export library',()=>downloadJSON(exportLibrary(rooms,legacyColors),'pltrainer-library.json'),'side-brackets')}
+        {button('Import library',()=>setModal('library-import'),'side-brackets')}
+      </div>
     </aside>
     <main className="home-main">
       {chosen ? <>
@@ -1137,6 +1198,6 @@ return <>
     </aside>
     <Diagnostics run={run} metrics={frameDiagnostics.current} open={diagnosticsOpen}
       onClose={()=>setDiagnosticsOpen(false)}/>
-  </div>}{message&&<div className="toast" role="status">{message}{button('×',()=>setMessage(''))}</div>}{modal==='appearance'&&chosen&&<Appearance room={(screen==='game' && !recording ? run?.room : null) ?? chosen.definition}
+  </div>}{message&&<div className="toast" role="status">{message}{button('×',()=>setMessage(''))}</div>}{modal==='library-import'&&<LibraryImport onImport={importLibrary} onClose={()=>setModal(null)}/>}{modal==='appearance'&&chosen&&<Appearance room={(screen==='game' && !recording ? run?.room : null) ?? chosen.definition}
   colors={colors} onChange={next=>update({...chosen,local:{...chosen.local,colors:{...mapColors,...next}}})}
   onClose={()=>setModal(null)}/>}{modal==='import'&&<div className="shade"><div className="modal" role="dialog" aria-modal="true" aria-label="Import map"><h2>Import map</h2><label>Upload a .json file<input type="file" accept=".json,application/json" onChange={async e=>{const f=e.target.files?.[0];if(f)importRoom(await f.text())}}/></label><label>Or paste map JSON<textarea value={importText} onChange={e=>setImportText(e.target.value)}/></label><div className="actions">{button('Cancel',()=>setModal(null))}{button('Import pasted JSON',()=>importRoom(importText),'primary')}</div></div></div>}</>};createRoot(document.getElementById('root')!).render(<App/>);

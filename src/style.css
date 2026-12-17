@@ -55,6 +55,7 @@ h4 { font-size: 13px; }
 .home { display: grid; grid-template-columns: clamp(330px,40%,600px) minmax(0,1fr); background: #080c10; }
 .home .library { background: #0c1015; }
 .library { padding: 20px 18px; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; gap: 12px; }
+.library-backup { flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 10px; }
 .library-header { flex-wrap: wrap; flex-shrink: 0; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
 .room-list { flex: 1; min-height: 0; display: grid; align-content: start; gap: 8px; overflow: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }
 .map-entry, .preview {
