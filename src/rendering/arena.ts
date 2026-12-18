@@ -129,9 +129,10 @@ export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Co
       ctx.stroke();
     }
     if (!wall.boostable) {
-      const dash = 14*pixel, gap = 13*pixel, glow = 5*pixel;
+      const dash = .22, gap = .20, glow = .07;
       const core = Math.min(wall.height,Math.max(2*pixel,wall.height*.4));
-      const available = wall.width-core-2*glow;
+      // Reserve room for the widest possible rounded caps and glow at every zoom.
+      const available = wall.width-wall.height-2*glow;
       const count = Math.max(0,Math.floor((available+gap)/(dash+gap)));
       const start = (wall.width-count*(dash+gap)+gap)/2;
       ctx.save();
@@ -139,7 +140,7 @@ export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Co
       ctx.lineWidth = core;
       ctx.lineCap = 'round';
       ctx.shadowColor = '#65dfff';
-      ctx.shadowBlur = glow*t.scale;
+      ctx.shadowBlur = Math.min(glow,6*pixel)*t.scale;
       const dx = (to.x-from.x)/wall.width, dy = (to.y-from.y)/wall.width;
       ctx.beginPath();
       for (let i=0; i<count; i++) {
