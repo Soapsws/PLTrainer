@@ -1,5 +1,7 @@
 let startupError='';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
+import { version } from '../package.json';
+import { TrainerDocs } from './TrainerDocs.tsx';
 import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeObstacle, resizeWallEdge, rotationHandle, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
@@ -1149,6 +1151,7 @@ function loadInitialLibrary():MapLibrary {
 
 function App(){const[library,setLibrary]=useState(loadInitialLibrary),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const {rooms,folders} = library;
 const [folderDialog,setFolderDialog] = useState<FolderAction|null>(null);
+const [docsOpen,setDocsOpen] = useState(false);
 const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(rooms:StoredRoom[],nextFolders=folders,installedPrebuiltMaps=library.installedPrebuiltMaps)=>{try{const next={rooms,folders:nextFolders,installedPrebuiltMaps};saveLibrary(next);setLibrary(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const mapColors = chosen?.local.colors;
@@ -1480,6 +1483,10 @@ const renderMap = (map:StoredRoom) => {
 return <>
   {screen==='home' && <div className="screen home">
     <aside className="library" aria-label="Map library">
+      <header className="library-brand">
+        <h1>PLTrainer <span>v{version}</span></h1>
+        <button type="button" className="side-brackets" aria-haspopup="dialog" onClick={()=>setDocsOpen(true)}>Docs</button>
+      </header>
       <header className="library-header">
         <h2>Maps</h2>
         <div className="actions compact">
@@ -1532,6 +1539,7 @@ return <>
       </> : <p className="empty">Create or import a map to begin.</p>}
     </main>
   </div>}
+  {docsOpen && <TrainerDocs onClose={()=>setDocsOpen(false)}/>}
   {folderDialog && <FolderDialog action={folderDialog} folders={folders}
     onClose={()=>setFolderDialog(null)}
     onSave={value=>{

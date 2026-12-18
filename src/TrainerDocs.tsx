@@ -1,0 +1,91 @@
+import { useEffect, useRef } from 'react';
+
+const controls = [
+  {title:'During a run', rows:[
+    [['↑','←','↓','→'],'or',['W','A','S','D'],'Steer. The snake moves forward automatically.'],
+    [['Shift'],'Hold to boost.'],
+    [['X'],'Cycle Snake, Snake + X-Ray, and X-Ray Only. Also works in the map editor.'],
+    [['I'],'Open or close Diagnostics.'],
+  ]},
+  {title:'After a run', rows:[
+    [['Enter'],'Respawn.'],
+    [['R'],'Reset the camera view.'],
+    [['E'],'Edit the current map.'],
+    [['P'],'Open Player settings for this map.'],
+    [['C'],'Open the map’s color settings.'],
+    [['M'],'Return to Maps.'],
+  ]},
+  {title:'While editing', rows:[
+    [['Backspace'],'Remove the selected wall, snake segment, hotspot, or Navigation goal. In Draw trace, remove the last vertex.'],
+    [['Space'],'Add a vertex in Draw trace, or finish recording in Play to Create Trace.'],
+  ]},
+] as const;
+
+export function TrainerDocs({onClose}:{onClose:()=>void}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(()=>{dialog.current?.showModal()},[]);
+  const close = () => {
+    dialog.current?.close();
+    onClose();
+  };
+
+  return <dialog ref={dialog} className="modal appearance trainer-docs" aria-labelledby="docs-title"
+    onCancel={event=>{event.preventDefault();close()}}>
+    <div className="docs-header">
+      <h2 id="docs-title">PLTrainer Docs</h2>
+      <button type="button" className="side-brackets" onClick={close} autoFocus>Close</button>
+    </div>
+    <div className="docs-content" tabIndex={0} aria-label="Trainer guide" role="region">
+      <section>
+        <h3>Getting started</h3>
+        <p>Select a map to preview it, then choose <strong>Play</strong>. The <strong>Pre-Built Maps</strong> folder has one map for each gamemode. Scroll to zoom and drag to pan in the map preview, editor, or end-of-run view. In the editor, drag empty space to pan.</p>
+      </section>
+      <section>
+        <h3>Controls</h3>
+        {controls.map(({title,rows})=><div className="docs-control-group" key={title}>
+          <h4>{title}</h4>
+          <dl className="docs-keys">
+            {rows.map(row=>{
+              const [keys,action,alternate,steering] = row;
+              return <div key={keys[0]}>
+                <dt>{keys.map(key=><kbd key={key}>{key}</kbd>)}
+                  {alternate && <> <span>{action}</span> {alternate.map(key=><kbd key={key}>{key}</kbd>)}</>}
+                </dt>
+                <dd>{steering ?? action}</dd>
+              </div>;
+            })}
+          </dl>
+        </div>)}
+      </section>
+      <section>
+        <h3>Gamemodes</h3>
+        <dl className="docs-modes">
+          <dt>Freestyle</dt><dd>Practice without a finish zone.</dd>
+          <dt>Navigation</dt><dd>Reach the goal to verify the map.</dd>
+          <dt>Tracer</dt><dd>Follow the target path in order and enter the end box. Live accuracy grades your progress so far. The final score includes the full target, and difficulty sets how much deviation is allowed. After the run, compare your path with the target.</dd>
+          <dt>Survival</dt><dd>Stay alive as long as you can. A hotspot’s warning expands until the zone becomes lethal on head contact.</dd>
+        </dl>
+      </section>
+      <section>
+        <h3>Boost and collision</h3>
+        <p>Travel alongside a boostable surface to build speed. The sparks indicate active rubbing, and the speed boost can linger after they disappear. Dashed wall borders and white dashes on snake segments identify non-boostable objects.</p>
+        <p>Walls are solid. Your head collides with a snake segment only when it reaches the centerline, so visible bodies can overlap without a crash. Use <kbd>X</kbd> to inspect centerlines.</p>
+      </section>
+      <section>
+        <h3>Map editor</h3>
+        <ul>
+          <li>Click the title to rename the map. Use the toolbar to choose a gamemode and set starting score, extra latency, speed multiplier, and countdown. Confirming a gamemode change removes the previous mode’s unique elements.</li>
+          <li>Drag walls and snake segments to move them. Use the handles to resize or rotate them, or enter values in the inspector. Right-click a wall, snake segment, or hotspot to copy it, then right-click empty space to paste.</li>
+          <li>In Tracer, use <strong>Draw trace</strong> to place cardinal corners or <strong>Play to Create Trace</strong> to record a route. Finish the recording with <kbd>Space</kbd> and choose <strong>Confirm</strong> to use it.</li>
+          <li>In Survival, place hotspots and set warning and lethal durations in the inspector. Timing ranges let these durations vary between activations.</li>
+          <li><strong>Visual</strong> edits arena elements. <strong>JSON</strong> edits the whole map. Choose <strong>Apply JSON to draft</strong> after editing JSON, then <strong>Save map</strong> to keep your changes.</li>
+        </ul>
+      </section>
+      <section>
+        <h3>Maps and backups</h3>
+        <p>Star maps to pin them above unstarred maps in the same list. Use <strong>Move</strong> to organize maps into folders. Share an individual map with <strong>JSON</strong> and bring it in with <strong>Import map</strong>.</p>
+        <p>Your library is saved in this browser. <strong>Export library</strong> backs up maps, folders, personal bests, stars, and colors. Use <strong>Import library</strong> to restore or move the backup to another browser.</p>
+      </section>
+    </div>
+  </dialog>;
+}
