@@ -7,7 +7,7 @@ import { calibratedProfile } from './calibrated-profile.ts';
 
 test('calibrated length defaults apply to new runs and saved custom lengths are valid', () => {
   assert.equal(validateRoom(newRoom()).startingScore, 0);
-  assert.throws(() => validateRoom({...newRoom(),startingScore:-1}), /0–6600/);
+  assert.throws(() => validateRoom({...newRoom(),startingScore:-1}), /0–100,000/);
   const run = createRun(newRoom());
   assert.equal(run.profile,calibratedProfile);
   assert.equal(run.bodyState.targetLength,2);
@@ -20,6 +20,18 @@ test('calibrated length defaults apply to new runs and saved custom lengths are 
   assert.deepEqual(scored.body.at(-1),scored.head);
   assert.equal(calibratedProfile.growth.thicknessForLength(2),.05);
   assert.equal(calibratedProfile.growth.thicknessForLength(22),.07);
+});
+
+test('a 100,000-point start uses the existing growth and thickness rules', () => {
+  const room = validateRoom({...newRoom(),startingScore:100_000});
+  assert.throws(()=>validateRoom({...room,startingScore:100_001}), /0–100,000/);
+  const run = createRun(room);
+  assert.equal(run.bodyState.score,100_000);
+  assert.equal(run.bodyState.targetLength,3_002);
+  assert.equal(run.profile.growth.thicknessForLength(run.bodyState.targetLength),.16);
+  advanceTo(run,.5);
+  assert.equal(run.result,null);
+  assert.deepEqual(run.body.at(-1),{x:room.spawn.x,y:room.spawn.y});
 });
 
 test('camera scales with length and viewport', () => {

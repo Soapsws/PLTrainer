@@ -223,7 +223,7 @@ export function validateRoom(value: unknown): RoomDefinition {
   };
 }
 // Trainer input limit in points, independent of the profile’s growth curve.
-export const maxStartingScore = 6600;
+export const maxStartingScore = 100_000;
 
 export function validateCountdown(countdown:unknown = 0):number {
   if (!finite(countdown) || countdown < 0) throw new Error('Countdown must be a nonnegative number of seconds.');
@@ -232,7 +232,7 @@ export function validateCountdown(countdown:unknown = 0):number {
 
 export function validateStartingScore(startingScore:unknown = 0):number {
   if (!finite(startingScore) || startingScore < 0 || startingScore > maxStartingScore) {
-    throw new Error(`Starting score must be 0–${maxStartingScore} points`);
+    throw new Error(`Starting score must be 0–${maxStartingScore.toLocaleString('en-US')} points`);
   }
   return startingScore;
 }
