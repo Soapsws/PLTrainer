@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "Small Canvas, Fast Line",
   "countdown": 3,
-  "startingScore": 6600,
+  "startingScore": 60000,
   "latencyMs": 0,
   "speedMultiplier": 2,
   "arena": {

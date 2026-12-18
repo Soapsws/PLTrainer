@@ -45,6 +45,7 @@ test('a new and an existing library both get the released maps once', () => {
   assert.equal(fresh.folders.length,1);
   assert.equal(fresh.folders[0].name,'Pre-Built Maps');
   assert.ok(fresh.rooms.every(map=>map.folderId===fresh.folders[0].id));
+  assert.equal(fresh.rooms[2].definition.startingScore,60_000);
   assert.equal(installPrebuiltMaps(fresh),fresh);
 
   const personal = makeStored(undefined,'personal');
@@ -64,6 +65,22 @@ test('a later pack adds only its new maps and preserves changes to earlier maps'
   assert.deepEqual(updated.rooms.slice(1,3),current.rooms.slice(1));
   assert.equal(updated.rooms[3].definition.name,'Hotspot Grid');
   assert.equal(updated.folders.find(folder=>folder.id===updated.rooms[3].folderId)?.name,'Pre-Built Maps');
+});
+
+test('the Small Canvas score update runs once and preserves local map choices', () => {
+  const map = prebuiltMaps[2];
+  const room = makeStored({...map.definition,startingScore:6600},map.id);
+  const saved = {...room,local:{...room.local,starred:true},folderId:'practice'};
+  const legacy = {rooms:[saved],folders:[{id:'practice',name:'Practice'}],installedPrebuiltMaps:[map.id]};
+  const updated = installPrebuiltMaps(legacy,[map]);
+  assert.deepEqual(updated.rooms,[{...saved,definition:{...saved.definition,startingScore:60_000}}]);
+  assert.equal(updated.folders,legacy.folders);
+  const editedAfterUpdate = {...updated,rooms:[saved]};
+  assert.equal(installPrebuiltMaps(editedAfterUpdate,[map]),editedAfterUpdate);
+
+  const custom = {...saved,definition:{...saved.definition,startingScore:500}};
+  assert.deepEqual(installPrebuiltMaps({...legacy,rooms:[custom]},[map]).rooms,[custom]);
+  assert.deepEqual(installPrebuiltMaps({...legacy,rooms:[]},[map]).rooms,[]);
 });
 
 test('deletions survive both a browser reload and a library backup', () => {

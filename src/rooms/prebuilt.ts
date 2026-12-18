@@ -8,20 +8,31 @@ import hotspotGrid from './prebuilt/hotspot-grid.json' with {type:'json'};
 
 const folder = {id:'prebuilt-maps',name:'Pre-Built Maps'};
 
-export type PrebuiltMap = {id:string; definition:RoomDefinition};
+export type PrebuiltMap = {id:string; definition:RoomDefinition; previousStartingScore?:number};
 
 // Keep IDs stable once published. New entries are installed independently.
 export const prebuiltMaps:readonly PrebuiltMap[] = [
   {id:'prebuilt:4-direction-wall-stake-trace',definition:validateRoom(wallStakeTrace)},
   {id:'prebuilt:corridor-navigation-1',definition:validateRoom(corridorNavigation)},
-  {id:'prebuilt:small-canvas-fast-line',definition:validateRoom(smallCanvasFastLine)},
+  {id:'prebuilt:small-canvas-fast-line',definition:validateRoom(smallCanvasFastLine),previousStartingScore:6600},
   {id:'prebuilt:hotspot-grid',definition:validateRoom(hotspotGrid)},
 ];
 
 export function installPrebuiltMaps(library:MapLibrary, pack=prebuiltMaps):MapLibrary {
   const installed = new Set(library.installedPrebuiltMaps);
+  const installedCount = installed.size;
   const pending = pack.filter(map=>!installed.has(map.id));
-  if (!pending.length) return library;
+  let rooms = library.rooms;
+  for (const {id,definition,previousStartingScore} of pack) {
+    if (previousStartingScore===undefined) continue;
+    // Store the migration alongside installations so it also survives a library backup.
+    const update = `${id}:starting-score:${definition.startingScore}`;
+    if (installed.has(update)) continue;
+    installed.add(update);
+    rooms = rooms.map(room=>room.id===id && room.definition.startingScore===previousStartingScore
+      ? {...room,definition:{...room.definition,startingScore:definition.startingScore}} : room);
+  }
+  if (!pending.length && installed.size===installedCount) return library;
 
   const existing = new Set(library.rooms.map(map=>map.id));
   const additions = pending.filter(map=>!existing.has(map.id))
@@ -30,7 +41,7 @@ export function installPrebuiltMaps(library:MapLibrary, pack=prebuiltMaps):MapLi
     ? [...library.folders,folder] : library.folders;
 
   return {
-    rooms:[...library.rooms,...additions],
+    rooms:[...rooms,...additions],
     folders,
     installedPrebuiltMaps:[...installed,...pending.map(map=>map.id)],
   };
