@@ -9,18 +9,24 @@ import passiveTargetPractice from './prebuilt/passive-target-practice.json' with
 
 const folder = {id:'prebuilt-maps',name:'Pre-Built Maps'};
 
-type MapLayout = Pick<RoomDefinition,'arena'|'spawn'|'obstacles'|'passiveTargets'>;
+type MapLayout = Pick<RoomDefinition,'arena'|'spawn'|'obstacles'|'passiveTargets'|'hotspots'>;
 export type PrebuiltMap = {id:string; definition:RoomDefinition; previousStartingScore?:number;
   layoutUpdate?:{id:string; previous:MapLayout}};
-const layoutFor = ({arena,spawn,obstacles,passiveTargets}:RoomDefinition):MapLayout => ({arena,spawn,obstacles,passiveTargets});
+const layoutFor = ({arena,spawn,obstacles,passiveTargets,hotspots}:RoomDefinition):MapLayout =>
+  ({arena,spawn,obstacles,...(passiveTargets!==undefined && {passiveTargets}),...(hotspots!==undefined && {hotspots})});
 const targetPractice = validateRoom(passiveTargetPractice);
+const grid = validateRoom(hotspotGrid);
 
 // Keep IDs stable once published. New entries are installed independently.
 export const prebuiltMaps:readonly PrebuiltMap[] = [
   {id:'prebuilt:4-direction-wall-stake-trace',definition:validateRoom(wallStakeTrace)},
   {id:'prebuilt:corridor-navigation-1',definition:validateRoom(corridorNavigation)},
   {id:'prebuilt:small-canvas-fast-line',definition:validateRoom(smallCanvasFastLine),previousStartingScore:6600},
-  {id:'prebuilt:hotspot-grid',definition:validateRoom(hotspotGrid)},
+  {id:'prebuilt:hotspot-grid',definition:grid,layoutUpdate:{id:'short-respawn-grid',previous:{
+    ...layoutFor(grid),
+    hotspots:grid.hotspots!.map(spot=>({...spot,radius:.4968530131128774,
+      start:{min:2,max:6.5},warning:{min:.85,max:1.35},active:{min:.35,max:.65},repeat:{min:4.8,max:7.2}})),
+  }}},
   {id:'prebuilt:passive-target-practice',definition:targetPractice,layoutUpdate:{id:'obstacle-course',
     previous:{...layoutFor(targetPractice),obstacles:[],passiveTargets:targetPractice.passiveTargets!.slice(0,1)}}},
 ];
