@@ -42,7 +42,7 @@ export function bestAfterRun(current: PersonalBest|undefined, run: SimulationSta
 export function sameCourse(a: RoomDefinition, b: RoomDefinition) {
   const course = (room:RoomDefinition) => {
     const mode = modeFor(room);
-    const {arena,spawn,obstacles,goal,food,trace,hotspots,passiveTargets} = room;
+    const {arena,spawn,obstacles,goal,food,trace,hotspots,bots} = room;
     return {
       mode,arena,spawn:mode==='tracer' ? undefined : spawn,
       obstacles:obstacles.map(({color:_,borderColor:__,tracerColor:___,...obstacle})=>obstacle),
@@ -51,7 +51,7 @@ export function sameCourse(a: RoomDefinition, b: RoomDefinition) {
       latencyMs:room.latencyMs ?? 0,
       speedMultiplier:room.speedMultiplier ?? 1,
       traceDifficulty:mode==='tracer' ? room.traceDifficulty ?? defaultTraceDifficulty : undefined,
-      hotspots:hotspots ?? [],passiveTargets,
+      hotspots:hotspots ?? [],bots,
     };
   };
   return JSON.stringify(course(a)) === JSON.stringify(course(b));

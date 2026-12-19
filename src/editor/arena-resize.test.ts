@@ -20,14 +20,14 @@ test('leading edges rebase the room while keeping its opposite edges and geometr
 });
 
 test('shrinking stops at rotated wall bounds and leaves bot loops inside the arena',()=>{
-  const room:RoomDefinition = {...newRoom(),obstacles:[{id:'wall',x:25,y:7,width:10,height:2,rotation:90,boostable:true}],
-    passiveTargets:[{loop:{x:12,y:10,width:5,height:14},startingScore:0}]};
+  const room = validateRoom({...newRoom(),obstacles:[{id:'wall',x:25,y:7,width:10,height:2,rotation:90,boostable:true}],
+    passiveTargets:[{loop:{x:12,y:10,width:5,height:14},startingScore:0}]});
   const width = resizeArena(room,'right',{x:-100,y:0});
   const bounds = obstacleBounds(room.obstacles[0]);
   assert.equal(width.arena.width,bounds.x+bounds.width);
   const resized = resizeArena(width,'bottom',{x:0,y:-100});
-  assert.ok(resized.arena.height>24 && resized.arena.height<24.01);
-  assert.deepEqual(resized.passiveTargets,room.passiveTargets);
+  assert.ok(resized.arena.height===24);
+  assert.deepEqual(resized.bots,room.bots);
   assert.doesNotThrow(()=>validateRoom(resized));
   assert.equal(resizeArena(room,'bottom',{x:0,y:1200}).arena.height,1000);
 });

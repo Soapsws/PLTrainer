@@ -185,11 +185,34 @@ if (!run && (!tracer || appearance?.editor)) {
   ctx.lineTo(spawn.x+heading.x*.9,spawn.y+heading.y*.9);
   ctx.stroke();
 }
-if (!run) for (const [index,{loop:{x,y}}] of (room.passiveTargets ?? []).entries()) {
-  ctx.fillStyle = targetColors[index%targetColors.length];
+if (!run) for (const [index,bot] of (room.bots ?? []).entries()) {
+  const {x,y} = bot;
+  const heading = vector[bot.direction];
+  const radius = Math.max(.14,5*modePixel);
+  const color = targetColors[index%targetColors.length];
+  const tip = {x:x+heading.x*radius*2.8,y:y+heading.y*radius*2.8};
+  const wing = radius*.65;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2*modePixel;
   ctx.beginPath();
-  ctx.arc(x,y,Math.max(.14,4*modePixel),0,Math.PI*2);
+  ctx.arc(x,y,radius,0,Math.PI*2);
   ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  ctx.lineTo(tip.x,tip.y);
+  ctx.moveTo(tip.x-wing*(heading.x+heading.y),tip.y-wing*(heading.y-heading.x));
+  ctx.lineTo(tip.x,tip.y);
+  ctx.lineTo(tip.x-wing*(heading.x-heading.y),tip.y-wing*(heading.y+heading.x));
+  ctx.stroke();
+  if (appearance?.editor?.botIds?.includes(bot.id)) {
+    ctx.beginPath();
+    ctx.arc(x,y,radius+4*modePixel,0,Math.PI*2);
+    ctx.strokeStyle = '#fff6a5';
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 if (run) {
   for (const {snake,color,width} of targets) {

@@ -38,21 +38,21 @@ test('the built-in target completes repeated laps using the shared turn schedule
   assert.equal(bot.result,null);
   assert.equal(run.time,bot.time);
   assert.ok(turns>=8);
-  assert.deepEqual(validateRoom(JSON.parse(roomJSON(room))).passiveTargets,room.passiveTargets);
+  assert.deepEqual(validateRoom(JSON.parse(roomJSON(room))).bots,room.bots);
 });
 
 test('a practice round resolves a cutoff, a player crash, and simultaneous head contact when no evasive turn is available', () => {
   for (const [y,outcome,targetOutcome] of [
-    [5,'target-cut-off','opponent'],[2,'opponent',undefined],[4,'opponent','opponent'],
+    [5,undefined,'opponent'],[2,'opponent',undefined],[4,'opponent','opponent'],
   ] as const) {
     const room = validateRoom({...practice,spawn:{x:9,y,direction:'down'},
       passiveTargets:[{...practice.passiveTargets[0],loop:{x:5,y:8,width:10,height:7}}]});
     const run = createRun(room,undefined,jitter);
     run.passiveTargets![0].nextDecision = Infinity;
-    advanceTo(run,6);
+    advanceTo(run,5);
     assert.equal(run.result?.detail,outcome);
     assert.equal(run.passiveTargets?.[0].snake.result?.detail,targetOutcome);
-    assert.equal(run.time,run.passiveTargets?.[0].snake.time);
+    if (outcome) assert.equal(run.time,run.passiveTargets?.[0].snake.time);
   }
 });
 
@@ -78,7 +78,7 @@ test('the target safely leaves the patrol line when a wall blocks it', () => {
   const run = createRun(room,undefined,jitter);
   advanceTo(run,4);
   const bot = run.passiveTargets![0].snake;
-  assert.notEqual(bot.head.y,room.passiveTargets![0].loop.y);
+  assert.notEqual(bot.head.y,room.bots![0].patrol!.y);
   assert.equal(bot.result,null);
   assert.equal(run.result,null);
 });
@@ -164,4 +164,63 @@ test('a moving snake can catch a retreating tail without colliding with its vaca
   const caught = firstSnakeContact({from:{x:0,y:-1},to:{x:0,y:3}},opponent,body,2,t=>2*t);
   assert.ok(caught && Math.abs(caught.fraction-.5)<1e-8);
   assert.equal(firstSnakeContact({from:{x:-1,y:.1},to:{x:1,y:.1}},opponent,body,2,t=>2*t),null);
+});
+
+test('the last bot can crash without ending the run and fixed respawn restores its authored pose', () => {
+  const room = validateRoom({...practice,spawn:{x:2,y:15,direction:'right'},bots:[
+    {id:'fixed',type:'passive-heuristic',x:5,y:.1,direction:'up',spawnMode:'fixed',respawnDelay:.7,startingScore:100},
+  ]});
+  const run = createRun(room,undefined,jitter);
+  const bot = run.passiveTargets![0];
+  bot.nextDecision = Infinity;
+  advanceTo(run,.25);
+  const death = bot.snake.result!;
+  assert.equal(death.detail,'arena');
+  assert.equal(run.result,null);
+  advanceTo(run,death.elapsed+.699);
+  assert.equal(bot.snake.result,death);
+  advanceTo(run,death.elapsed+.7);
+  assert.equal(bot.snake.result,null);
+  assert.equal(bot.snake.snakeId,'fixed');
+  assert.deepEqual(bot.snake.head,{x:5,y:.1});
+  assert.equal(bot.snake.direction,'up');
+  assert.equal(bot.snake.bodyState.score,100);
+  assert.equal(bot.snake.time,run.time);
+});
+
+test('bot respawns run independently and a random respawn chooses a new position and heading', () => {
+  const room = validateRoom({...practice,spawn:{x:2,y:15,direction:'right'},bots:[
+    {id:'random',type:'passive-heuristic',x:5,y:.1,direction:'up',spawnMode:'random',respawnDelay:.5},
+    {id:'slower',type:'passive-heuristic',x:7,y:.1,direction:'up',spawnMode:'fixed',respawnDelay:2},
+  ]});
+  const run = createRun(room,undefined,jitter,undefined,()=>.5);
+  const [random,slower] = run.passiveTargets!;
+  assert.deepEqual(random.snake.head,{x:5,y:.1});
+  assert.equal(random.snake.direction,'up');
+  for (const bot of [random,slower]) bot.nextDecision = Infinity;
+  advanceTo(run,.25);
+  const death = random.snake.result!;
+  const slowerDeath = slower.snake.result!;
+  assert.equal(death.detail,'arena');
+  assert.equal(slowerDeath.detail,'arena');
+  advanceTo(run,death.elapsed+.5);
+  assert.deepEqual(random.snake.head,{x:room.arena.width/2,y:room.arena.height/2});
+  assert.equal(random.snake.direction,'left');
+  assert.equal(slower.snake.result,slowerDeath);
+  assert.equal(run.result,null);
+});
+
+test('a fixed respawn waits for an active hotspot to clear on the shared clock', () => {
+  const room = validateRoom({...practice,mode:'survival',spawn:{x:2,y:15,direction:'right'},bots:[
+    {id:'fixed',type:'passive-heuristic',x:5,y:5,direction:'right',spawnMode:'fixed',respawnDelay:.1},
+  ],hotspots:[{id:'hot',x:5,y:5,radius:1,start:0,warning:.15,active:.55}]});
+  const run = createRun(room,undefined,jitter);
+  const bot = run.passiveTargets![0];
+  bot.nextDecision = Infinity;
+  advanceTo(run,.5);
+  assert.equal(bot.snake.result?.detail,'hotspot');
+  advanceTo(run,.9);
+  assert.equal(bot.snake.result,null);
+  assert.equal(bot.snake.hotspots,run.hotspots);
+  assert.equal(run.result,null);
 });

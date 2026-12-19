@@ -10,6 +10,7 @@ const controls = [
     [['Shift'],'Hold to boost.'],
     [['X'],'Cycle Snake, Snake + X-Ray, and X-Ray Only. Also works in the map editor.'],
     [['I'],'Open or close Diagnostics.'],
+    [['M'],'Return to Maps and end the session.'],
   ]},
   {title:'After a run', rows:[
     [['Enter'],'Respawn.'],
@@ -17,10 +18,9 @@ const controls = [
     [['E'],'Edit the current map.'],
     [['P'],'Open Player settings for this map.'],
     [['C'],'Open the map’s color settings.'],
-    [['M'],'Return to Maps.'],
   ]},
   {title:'While editing', rows:[
-    [['Backspace'],'Remove the selected wall, snake segment, hotspot, or Navigation goal. In Draw trace, remove the last vertex.'],
+    [['Backspace'],'Remove the selected wall, snake segment, hotspot, bot, or Navigation goal. In Draw trace, remove the last vertex.'],
     [['Space'],'Add a vertex in Draw trace, or finish recording in Play to Create Trace.'],
   ]},
 ] as const;
@@ -75,7 +75,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
         <p>Travel alongside a boostable surface to build speed. The sparks indicate active rubbing, and the speed boost can linger after they disappear. Dashed wall borders and white dashes on snake segments identify non-boostable objects.</p>
         <p>Hold <kbd>Shift</kbd> for the strongest rubbing rate. Food and eating are temporarily paused in play. Saved maps still store food placements.</p>
         <p>Walls are solid. Your head collides with a snake segment only when it reaches the centerline, so visible bodies can overlap without a crash. Use <kbd>X</kbd> to inspect centerlines.</p>
-        <p>In <strong>Passive Target Practice</strong>, three colored snakes patrol among walls and snake segments. They look for escapes around you and each other. Cut off their routes with your body while avoiding their centerlines. Surviving targets keep moving when one crashes.</p>
+        <p>In <strong>Passive Target Practice</strong>, three colored snakes patrol among walls and snake segments. They look for escapes around you and each other. Cut off their routes with your body while avoiding their centerlines. Each bot respawns on its own timer. The run continues while bots are waiting to respawn.</p>
       </section>
       <section>
         <h3>Map editor</h3>
@@ -86,6 +86,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
           <li>Hold <kbd>Alt</kbd> (<kbd>Option</kbd> on Mac) while dragging a snake segment to snap its endpoint to a matching perpendicular segment. Joined bodies render a square corner.</li>
           <li>Left-click the arena border or empty floor to show its resize arrows. Drag an arrow to move that edge. You can shrink the arena up to the objects and spawn points it contains.</li>
           <li>In Tracer, use <strong>Draw trace</strong> to place cardinal corners or <strong>Play to Create Trace</strong> to record a route. Finish the recording with <kbd>Space</kbd> and choose <strong>Confirm</strong> to use it.</li>
+          <li>Choose <strong>Place bot</strong>, then click the arena. Drag the marker to move it or use the rotation handle to set the starting direction. Fixed bots return to their marker. Random bots start at the marker and pick a new location and heading after each crash. <strong>Respawn delay</strong> sets the wait after death in seconds.</li>
           <li>In Survival, a hotspot warns, becomes lethal, then waits out its respawn delay before the next warning. Timing ranges let each duration vary between activations.</li>
           <li><strong>Visual</strong> edits arena elements. <strong>JSON</strong> edits the whole map. Walls and snake segments use 0°, 90°, 180°, or 270°. Choose <strong>Apply JSON to draft</strong> after editing JSON, then <strong>Save map</strong> to keep your changes.</li>
         </ul>

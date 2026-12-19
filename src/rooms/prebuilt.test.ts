@@ -86,8 +86,8 @@ test('the Small Canvas score update runs once and preserves local map choices', 
 
 test('the obstacle course updates the original built-in layout and preserves customized layouts', () => {
   const map = prebuiltMaps.find(map=>map.id==='prebuilt:passive-target-practice')!;
-  const {passiveTargets,...definition} = map.definition;
-  const legacy = validateRoom({...definition,obstacles:[],passiveTarget:passiveTargets![0],latencyMs:40});
+  const {bots,...definition} = map.definition;
+  const legacy = validateRoom({...definition,obstacles:[],passiveTarget:{loop:bots![0].patrol,startingScore:bots![0].startingScore},latencyMs:40});
   const saved = {...makeStored(legacy,map.id),folderId:'practice',local:{lastDeath:null,starred:true}};
   const library = {rooms:[saved],folders:[{id:'practice',name:'Practice'}],installedPrebuiltMaps:[map.id]};
   const updated = installPrebuiltMaps(library,[map]);

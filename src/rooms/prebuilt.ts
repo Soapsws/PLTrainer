@@ -9,11 +9,11 @@ import passiveTargetPractice from './prebuilt/passive-target-practice.json' with
 
 const folder = {id:'prebuilt-maps',name:'Pre-Built Maps'};
 
-type MapLayout = Pick<RoomDefinition,'arena'|'spawn'|'obstacles'|'passiveTargets'|'hotspots'>;
+type MapLayout = Pick<RoomDefinition,'arena'|'spawn'|'obstacles'|'bots'|'hotspots'>;
 export type PrebuiltMap = {id:string; definition:RoomDefinition; previousStartingScore?:number;
   layoutUpdate?:{id:string; previous:readonly MapLayout[]}};
-const layoutFor = ({arena,spawn,obstacles,passiveTargets,hotspots}:RoomDefinition):MapLayout =>
-  ({arena,spawn,obstacles,...(passiveTargets!==undefined && {passiveTargets}),...(hotspots!==undefined && {hotspots})});
+const layoutFor = ({arena,spawn,obstacles,bots,hotspots}:RoomDefinition):MapLayout =>
+  ({arena,spawn,obstacles,...(bots!==undefined && {bots}),...(hotspots!==undefined && {hotspots})});
 const targetPractice = validateRoom(passiveTargetPractice);
 const grid = validateRoom(hotspotGrid);
 const originalGrid = {...layoutFor(grid),hotspots:grid.hotspots!.map(spot=>({...spot,
@@ -40,7 +40,7 @@ export const prebuiltMaps:readonly PrebuiltMap[] = [
   {id:'prebuilt:hotspot-grid',definition:grid,layoutUpdate:{id:'slightly-faster-spawns',
     previous:[originalGrid,shortRespawnGrid,staggeredGrid]}},
   {id:'prebuilt:passive-target-practice',definition:targetPractice,layoutUpdate:{id:'obstacle-course',
-    previous:[{...layoutFor(targetPractice),obstacles:[],passiveTargets:targetPractice.passiveTargets!.slice(0,1)}]}},
+    previous:[{...layoutFor(targetPractice),obstacles:[],bots:targetPractice.bots!.slice(0,1)}]}},
 ];
 
 export function installPrebuiltMaps(library:MapLibrary, pack=prebuiltMaps):MapLibrary {

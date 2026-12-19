@@ -6,7 +6,7 @@ import { TrainerDocs } from './TrainerDocs.tsx';
 import { MapDescriptionButton, MapDescriptionDialog } from './MapDescription.tsx';
 import { ScreenCamDialog } from './ScreenCamDialog.tsx';
 import { capturePNG,loadScreenCamSettings,saveScreenCamSettings } from './rendering/screen-cam.ts';
-import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
+import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,defaultBotRespawnDelay,maxBots,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type BotDefinition,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeObstacle, resizeWallEdge, rotationWidget, wallHandleAt, type RotationWidget, type WallEdge } from './rendering/wall-handles.ts';
 import { fitObstacle, obstacleBounds, obstacleContains, obstacleEpsilon, rotateAround } from './domain/obstacles.ts';
@@ -14,6 +14,7 @@ import { minSnakeThickness, maxSnakeThickness } from './physics/snake-size.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import { snapSnakeCorner } from './rendering/snake-corners.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
+import { CommitNumberField } from './editor/CommitNumberField.tsx';
 import { ObjectColors, SelectionInspector } from './editor/SelectionInspector.tsx';
 import { editObjectField,isObjectColorField,mapObjects,objectKey,objectOutline,objectsClearSpawn,objectsInBox,placeObjects,removeObjects,rotateObjects,selectionBounds,selectionRect,snappedRotation,spawnObjectFor,translateObjects,updateObjects,type MapObject,type ObjectField,type ObjectFieldValue } from './editor/object-selection.ts';
 import {recordDraft,startHistory,undoDraft} from './editor/history.ts';
@@ -578,7 +579,7 @@ function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
   const vertices = draft.trace?.length ?? 0;
   const hotspots = draft.hotspots?.length ?? 0;
   const removal = {
-    freestyle:draft.passiveTargets?.length ? 'The passive targets will be removed.' : null,
+    freestyle:null,
     navigation:draft.goal ? 'The navigation goal will be removed.' : null,
     tracer:vertices || draft.goal ? 'The target trace and its end box will be removed.' : null,
     survival:hotspots ? `${hotspots} ${hotspots===1 ? 'hotspot' : 'hotspots'} will be removed.` : null,
@@ -610,6 +611,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const {draft,json:draftJSON} = history.present;
   const [sel,setSel] = useState<string|null>(null);
   const [goalSelected,setGoalSelected] = useState(false);
+  const [botId,setBotId] = useState<string|null>(null);
+  const [placingBot,setPlacingBot] = useState(false);
   const [spawnSelected,setSpawnSelected] = useState(false);
   const [groupKeys,setGroupKeys] = useState<string[]>([]);
   const [arenaSelected,setArenaSelected] = useState(false);
@@ -633,6 +636,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     return recordDraft(previous,next,group);
   });
   const selected = draft.obstacles.find(wall=>wall.id===sel);
+  const selectedBot = draft.bots?.find(bot=>bot.id===botId);
   const selectedIsSegment = selected?.kind==='snake-segment';
   const addWall = (kind?:Obstacle['kind']) => {
     if (draft.obstacles.length>=500) return;
@@ -649,6 +653,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setGroupKeys([]);
     tools.selectHotspot('');
     setSel(id);
+    setBotId(null);
+    setPlacingBot(false);
     setGoalSelected(false);
     setSpawnSelected(false);
   };
@@ -672,9 +678,10 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const objects = mapObjects(draft);
   const groupObjects = objects.filter(object=>groupKeys.includes(objectKey(object)));
   const selection = groupKeys.length ? groupObjects : objects.filter(object=>object.kind==='wall' ? object.value.id===sel
-    : object.kind==='hotspot' ? object.value.id===tools.hotspotId : object.kind==='spawn' ? spawnSelected : goalSelected);
+    : object.kind==='hotspot' ? object.value.id===tools.hotspotId : object.kind==='spawn' ? spawnSelected : object.kind==='bot' ? object.value.id===botId : goalSelected);
   const copyableGroup = groupObjects.filter(object=>object.kind!=='spawn');
   const rotationObjects:MapObject[] = groupObjects.length>1 ? groupObjects : selected ? [{kind:'wall',value:selected}]
+    : selectedBot ? [{kind:'bot',value:selectedBot}]
     : goalSelected && gameMode==='navigation' && goal ? [{kind:'goal',value:goal}] : [];
   const rotationBounds = !tools.active && rotationObjects.length ? selectionBounds(rotationObjects) : undefined;
   const selectObjects = (next:MapObject[]) => {
@@ -685,6 +692,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setSel(single?.kind==='wall' ? single.value.id : null);
     tools.selectHotspot(single?.kind==='hotspot' ? single.value.id : '');
     setGoalSelected(single?.kind==='goal');
+    setBotId(single?.kind==='bot' ? single.value.id : null);
+    setPlacingBot(false);
     setSpawnSelected(single?.kind==='spawn');
   };
   const [copiedItem,setCopiedItem] = useState<MapClipboardItem|null>(null);
@@ -699,8 +708,12 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const wallAt = (point:Point) => [...draft.obstacles].reverse().find(wall=>obstacleContains(wall,point,true));
   const spawnAt = (point:Point,pixel:number) => Math.hypot(point.x-spawn.x,point.y-spawn.y) <
     Math.max(12*pixel,gameMode==='tracer' ? 0 : .22);
+  const botAt = (point:Point,pixel:number) => [...(draft.bots ?? [])].reverse()
+    .find(bot=>Math.hypot(point.x-bot.x,point.y-bot.y)<=Math.max(.14,12*pixel));
   const objectAt = (point:Point,pixel:number):MapObject|undefined => {
     if (spawnAt(point,pixel)) return spawnObject;
+    const bot = botAt(point,pixel);
+    if (bot) return {kind:'bot',value:bot};
     const hotspot = hotspotAt(draft,point,pixel)?.spot;
     if (hotspot) return {kind:'hotspot',value:hotspot};
     if (gameMode==='navigation' && goal && containsPoint(goal,point)) return {kind:'goal',value:goal};
@@ -708,11 +721,19 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     return wall && {kind:'wall',value:wall};
   };
   const openComponentMenu = (point:Point, worldPerPixel:number, client:Point, secondary:boolean) => {
+    if (placingBot) return;
     if (secondary) setArenaSelected(false);
     const hit = objectAt(point,worldPerPixel);
     if (groupObjects.length && !secondary) return;
     if (secondary && hit && groupKeys.includes(objectKey(hit))) {
       setComponentMenu({kind:'copy',item:{kind:'group',data:copyableGroup},client});
+      return;
+    }
+    if (hit?.kind==='bot') {
+      if (secondary) {
+        selectObjects([hit]);
+        setComponentMenu({kind:'copy',item:{kind:'group',data:[hit]},client});
+      } else setComponentMenu(null);
       return;
     }
     if (hit?.kind==='spawn') {
@@ -729,6 +750,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setGroupKeys([]);
     setGoalSelected(false);
     setSpawnSelected(false);
+    setBotId(null);
     const hotspotHit = hotspotAt(draft,point,worldPerPixel);
     if (hotspotHit) {
       const {id,radius,start,warning,active,repeat} = hotspotHit.spot;
@@ -767,6 +789,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           if (object.kind==='wall') room.obstacles.push(object.value);
           else if (object.kind==='hotspot') (room.hotspots ??= []).push(object.value);
           else if (object.kind==='goal') room.goal = object.value;
+          else if (object.kind==='bot') (room.bots ??= []).push(object.value);
         }
       });
       selectObjects(copies);
@@ -817,6 +840,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setGroupKeys([]);
     setComponentMenu(null);
     setJson(null);
+    setBotId(null);
+    setPlacingBot(false);
     setMode('json');
     setError('');
   };
@@ -850,6 +875,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   };
   const confirmModeChange = () => {
     if (!pendingMode) return;
+    setBotId(null);
+    setPlacingBot(false);
     setComponentMenu(null);
     setGoalSelected(false);
     setSpawnSelected(false);
@@ -885,6 +912,19 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       : hotspotEdge ? 'nwse-resize' : undefined;
     if (kind==='down') {
       gesture.current = Symbol();
+      if (placingBot) {
+        const bot:BotDefinition = {id:crypto.randomUUID(),type:'passive-heuristic',...point,direction:'right',
+          spawnMode:'fixed',respawnDelay:defaultBotRespawnDelay,startingScore:0};
+        const object = {kind:'bot',value:bot} as const;
+        if (!objectsClearSpawn(draft,[object])) {
+          setError('Choose a clear location inside the arena for the bot.');
+          return 'crosshair';
+        }
+        change(room=>{(room.bots ??= []).push(bot)});
+        selectObjects([object]);
+        setError('');
+        return 'crosshair';
+      }
       if (widgetCursor) setComponentMenu(null);
       if (onRotate && widget) {
         const initialAngle = rotationObjects.length===1 ? selected?.rotation ?? 0 : 0;
@@ -907,6 +947,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         return widgetCursor;
       }
       if (hotspotEdge) {
+        setBotId(null);
         setGroupKeys([]);
         setGoalSelected(false);
         setSpawnSelected(false);
@@ -929,6 +970,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         return 'move';
       }
       if (groupKeys.length) setGroupKeys([]);
+      setBotId(null);
       setGoalSelected(false);
       setSpawnSelected(false);
       if (!tools.active && spawnAt(point,worldPerPixel)) {
@@ -936,6 +978,13 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         drag.current = traceStart && tracePoints
           ? {kind:'trace-start',start:point,original:traceStart,points:tracePoints}
           : {kind:'spawn',start:point,original:draft.spawn};
+        return 'move';
+      }
+      const bot = !tools.active && botAt(point,worldPerPixel);
+      if (bot) {
+        const object = {kind:'bot',value:bot} as const;
+        selectObjects([object]);
+        drag.current = {kind:'group-move',start:point,original:[object]};
         return 'move';
       }
     }
@@ -1023,7 +1072,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
 
     const active = drag.current;
     if (!active) {
-      if (onSpawn) return 'move';
+      if (placingBot) return 'crosshair';
+      if (onSpawn || botAt(point,worldPerPixel)) return 'move';
       return border ? 'pointer' : undefined;
     }
     const {start, original} = active;
@@ -1088,6 +1138,22 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (active.kind === 'goal-edge') return wallResizeCursor(active.edge);
     return active.kind === 'wall-corner' ? 'nwse-resize' : 'move';
   };
+  const editBot = (values:Partial<BotDefinition>) => {
+    if (!selectedBot) return false;
+    const object = {kind:'bot',value:{...selectedBot,...values}} as const;
+    if (!objectsClearSpawn(draft,[object])) {
+      setError('Choose a clear location inside the arena for the bot.');
+      return false;
+    }
+    change(room=>updateObjects(room,[object]));
+    setError('');
+    return true;
+  };
+  const deleteBot = () => {
+    if (!selectedBot) return;
+    change(room=>removeObjects(room,new Set([`bot:${selectedBot.id}`])));
+    selectObjects([]);
+  };
   const deleteWall = () => {
     if (!selected) return false;
     change(room=>{room.obstacles=room.obstacles.filter(wall=>wall.id!==selected.id)});
@@ -1134,10 +1200,12 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           event.metaKey || event.ctrlKey || event.altKey || editorRef.current?.closest('[hidden]')) return;
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],dialog')) return;
       if (event.key==='Escape') {
-        if (!groupKeys.length && !arenaSelected && !spawnSelected) return;
+        if (!groupKeys.length && !arenaSelected && !spawnSelected && !selectedBot && !placingBot) return;
         selectObjects([]);
       } else if (groupObjects.length) {
         deleteSelection();
+      } else if (selectedBot) {
+        deleteBot();
       } else if (goalSelected && gameMode==='navigation' && goal) {
         removeGoal();
       } else if (!tools.removeHotspot() && !deleteWall() && !tools.removeDrawingVertex()) {
@@ -1168,6 +1236,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     tools.reset();
     drag.current = null;
     gesture.current = undefined;
+    setBotId(null);
+    setPlacingBot(false);
     setRotationDrag(null);
     setArenaResize(null);
     setSel(null);
@@ -1241,12 +1311,13 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         <CanvasView room={draft} colors={colors} displayMode={displayMode} selected={sel} allowNavigation
           editorOverlay={{...tools.overlay,pastePreview,goalSelected,arenaSelected,arenaResize,
             spawnSelected:spawnSelected || groupKeys.includes('spawn'),
-            groupOutlines:copyableGroup.map(objectOutline),selectionBox:marquee,rotationBounds,rotationDrag}}
+            botIds:selection.filter(object=>object.kind==='bot').map(({value})=>value.id),
+            groupOutlines:copyableGroup.filter(object=>object.kind!=='bot').map(objectOutline),selectionBox:marquee,rotationBounds,rotationDrag}}
           onPointer={mode==='visual' ? onPointer : undefined}
           onMapClick={mode==='visual' ? openComponentMenu : undefined}
           onSelectionBox={mode==='visual' ? onSelectionBox : undefined}/>
         <div className="map-caption">
-          <span aria-live="polite">{mode==='visual' && copiedItem && canPaste ?
+          <span aria-live="polite">{placingBot ? 'Click the map to place a bot.' : mode==='visual' && copiedItem && canPaste ?
             `Copied ${componentName(copiedItem)}. Click empty space to place a copy.` :
             'Scroll to zoom · drag empty space to pan · Shift-click or right-drag to select'}</span>
         </div>
@@ -1313,6 +1384,48 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
               r.goal=defaultNavigationGoal(r.arena);
             }))}
           </>}
+          <h3>Bots</h3>
+          <button type="button" disabled={(draft.bots?.length ?? 0)>=maxBots} aria-pressed={placingBot} onClick={()=>{
+            selectObjects([]);
+            setComponentMenu(null);
+            setError('');
+            setPlacingBot(!placingBot);
+          }}>{placingBot ? 'Cancel placement' : 'Place bot'}</button>
+          {Boolean(draft.bots?.length) && <label>Bot
+            <select value={selectedBot?.id ?? ''} onChange={event=>{
+              const bot = draft.bots?.find(bot=>bot.id===event.currentTarget.value);
+              selectObjects(bot ? [{kind:'bot',value:bot}] : []);
+            }}>
+              <option value="">Select a bot</option>
+              {draft.bots?.map((bot,index)=><option key={bot.id} value={bot.id}>Bot {index+1}</option>)}
+            </select>
+          </label>}
+          {selectedBot && <div className="selected" key={selectedBot.id}>
+            <h4>Passive Heuristic Bot</h4>
+            <div className="field-grid">
+              <CommitNumberField label="Bot spawn X" value={selectedBot.x} onCommit={x=>editBot({x})}/>
+              <CommitNumberField label="Bot spawn Y" value={selectedBot.y} onCommit={y=>editBot({y})}/>
+            </div>
+            <label>Starting direction
+              <select value={selectedBot.direction} onChange={event=>editBot({direction:event.currentTarget.value as Direction})}>
+                {directions.map(direction=><option key={direction}>{direction}</option>)}
+              </select>
+            </label>
+            <label>Spawn mode
+              <select value={selectedBot.spawnMode} onChange={event=>editBot({spawnMode:event.currentTarget.value as BotDefinition['spawnMode']})}>
+                <option value="fixed">Fixed</option><option value="random">Random</option>
+              </select>
+            </label>
+            <CommitNumberField label="Respawn delay (s)" value={selectedBot.respawnDelay} onCommit={respawnDelay=>{
+              if (respawnDelay<0) {setError('Respawn delay must be nonnegative seconds.');return false}
+              return editBot({respawnDelay});
+            }}/>
+            <CommitNumberField label="Bot starting score" value={selectedBot.startingScore} onCommit={startingScore=>{
+              try {return editBot({startingScore:validateStartingScore(startingScore)})}
+              catch (error) {setError((error as Error).message);return false}
+            }}/>
+            {button('Delete bot',deleteBot,'','Backspace')}
+          </div>}
           <h3>Walls</h3>
           <div className="actions">
             {button('Add wall',()=>addWall(),'primary')}
@@ -1734,6 +1847,11 @@ useEffect(()=>{
       if (!e.repeat && elapsed >= 0) queueDirection(run,map[e.code],elapsed);
       return;
     }
+    if (!recording && e.code==='KeyM' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+      e.preventDefault();
+      setScreen('home');
+      return;
+    }
     if (!run.result || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
     if (e.code==='KeyC') {
       e.preventDefault();
@@ -1746,7 +1864,6 @@ useEffect(()=>{
         if (!target.closest('button')) { e.preventDefault(); start(); }
         break;
       case 'KeyE': e.preventDefault(); openEditor(); break;
-      case 'KeyM': e.preventDefault(); setScreen('home'); break;
       case 'KeyP': e.preventDefault(); openPlayerSettings(); break;
       case 'KeyR': e.preventDefault(); resetRunViewRef.current?.(); break;
     }
@@ -1905,7 +2022,7 @@ return <>
               <dd>{arenaDimensions} world units</dd>
             </div>}
             <div><dt>Starting score</dt><dd>{(chosen.definition.startingScore ?? 0).toLocaleString()} pts</dd></div>
-            {chosen.definition.passiveTargets?.length ? <div><dt>Opponents</dt><dd>{chosen.definition.passiveTargets.length} passive {chosen.definition.passiveTargets.length===1 ? 'target' : 'targets'}</dd></div> : null}
+            {chosen.definition.bots?.length ? <div><dt>Opponents</dt><dd>{chosen.definition.bots.length} passive {chosen.definition.bots.length===1 ? 'target' : 'targets'}</dd></div> : null}
             <div><dt>Additional latency</dt><dd>{(chosen.definition.latencyMs ?? 0).toLocaleString()} ms</dd></div>
             {chosenBest && <div><dt>{chosenBest.label}</dt><dd>{chosenBest.value==='—' ? 'No runs yet' : chosenBest.value}</dd></div>}
           </dl>
@@ -1973,8 +2090,8 @@ return <>
     <dl className="game-status" aria-label="Run stats">
       {run.mode!=='tracer' && <div className="game-primary-stat"><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>}
       {run.trace && <div className="game-primary-stat"><dt>Accuracy:</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
-      {(run.passiveTargets?.length ?? 0)>1 &&
-        <div><dt>Targets left:</dt><dd>{run.passiveTargets!.filter(({snake})=>!snake.result).length}</dd></div>}
+      {run.passiveTargets &&
+        <div><dt>Bots active:</dt><dd>{run.passiveTargets.filter(({snake})=>!snake.result).length}/{run.passiveTargets.length}</dd></div>}
       {!recording && (run.mode==='survival' || run.result) &&
         <div><dt>Time:</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
     </dl>
@@ -1986,7 +2103,7 @@ return <>
           <button type="button" aria-keyshortcuts="I" aria-expanded={diagnosticsOpen} aria-controls="game-diagnostics"
             onClick={()=>setDiagnosticsOpen(open=>!open)}>Diagnostics <em>(I)</em></button>
           {run.result && button('Colors',()=>setModal('appearance'),'','C')}
-          {!recording && run.result && button('Maps',()=>setScreen('home'),'','M')}
+          {!recording && button('Maps',()=>setScreen('home'),'','M')}
           {recording && !run.result && <>
             <button type="button" className="primary" aria-keyshortcuts="Space" disabled={countdownRemaining>0}
               onClick={()=>finishRecording()}>Finish trace <em>(Space)</em></button>
@@ -2007,10 +2124,7 @@ return <>
         </div>
       </section>}
       {!recording && run.result && <section className="outcome">
-        {run.passiveTargets && <p role="status">{run.result.kind==='completed' && run.passiveTargets.length>1 ? 'All targets are out.'
-          : run.result.detail==='target-cut-off' ? 'You cut off the target.'
-          : run.result.detail==='target-crashed' ? 'The target crashed.'
-          : run.result.detail==='opponent' && run.passiveTargets.some(({snake})=>snake.snakeId===run.result?.opponentId &&
+        {run.passiveTargets && run.result.kind==='death' && <p role="status">{run.result.detail==='opponent' && run.passiveTargets.some(({snake})=>snake.snakeId===run.result?.opponentId &&
               snake.result?.elapsed===run.result?.elapsed) ? 'Both snakes crashed.'
           : run.result.detail==='opponent' ? 'You hit the target.' : 'You crashed.'}</p>}
         {run.trace && <p className="trace-legend">

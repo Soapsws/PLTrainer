@@ -29,8 +29,12 @@ export type Hotspot = Point & {
 export function timingBounds(timing:HotspotTiming):TimingBounds {
   return typeof timing==='number' ? {min:timing,max:timing} : timing;
 }
-export type PassiveTarget = {loop:Rect; startingScore:number};
-export type RoomDefinition = { schemaVersion: 1; name: string; description?: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; playerLayer?:PlayerLayer; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; passiveTargets?:PassiveTarget[] };
+export const maxBots = 8;
+export const defaultBotRespawnDelay = 3;
+export type SpawnPoint = Point & {direction:Direction};
+export type BotDefinition = SpawnPoint & {id:string; type:'passive-heuristic'; spawnMode:'fixed'|'random';
+  respawnDelay:number; startingScore:number; patrol?:Rect};
+export type RoomDefinition = { schemaVersion: 1; name: string; description?: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; playerLayer?:PlayerLayer; arena: { width: number; height: number }; spawn: SpawnPoint; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; bots?:BotDefinition[] };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
   | {mode:'tracer'; accuracy:number; scoringVersion?:number}
@@ -56,7 +60,6 @@ export function switchRoomMode(room: RoomDefinition, mode: GameMode) {
   delete room.trace;
   delete room.traceDifficulty;
   delete room.hotspots;
-  delete room.passiveTargets;
   if (mode === 'survival') {
     const {width,height} = room.arena;
     const radius = Math.min(2,Math.min(width,height)*.12);
@@ -127,7 +130,7 @@ export function validateRoom(value: unknown): RoomDefinition {
 export function readSavedRoomDefinition(value:unknown):RoomDefinition {
   const room = parseRoom(value,true);
   const protectedPoints = [room.spawn,...(room.trace?.slice(0,1) ?? []),...(room.food ?? []),
-    ...(room.passiveTargets ?? []).map(({loop})=>loop)];
+    ...(room.bots ?? [])];
   room.obstacles = room.obstacles.map(obstacle=>{
     const angle = obstacle.rotation ?? 0;
     if (angle%90===0) return obstacle;
@@ -245,25 +248,7 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
       }
     }
   }
-  const rawTargets = v.passiveTargets===undefined && v.passiveTarget!==undefined ? [v.passiveTarget] : v.passiveTargets;
-  let passiveTargets:PassiveTarget[]|undefined;
-  if (rawTargets!==undefined) {
-    if (!Array.isArray(rawTargets) || rawTargets.length>8 || (rawTargets.length && mode!=='freestyle')) {
-      throw new Error('Use up to eight passive targets in a Freestyle map.');
-    }
-    const spawns = new Set([`${spawn.x},${spawn.y}`]);
-    passiveTargets = rawTargets.map(target=>{
-      const loop = target?.loop;
-      rect(loop,'Passive target loop',v.arena);
-      const {x,y,width,height} = loop;
-      if (!insideArena(loop,v.arena) || !insideArena({x:x+width,y:y+height},v.arena) ||
-          obstacles.some(wall=>obstacleContains(wall,loop)) || spawns.has(`${x},${y}`)) {
-        throw new Error('Each passive target loop needs a clear, separate spawn inside the arena.');
-      }
-      spawns.add(`${x},${y}`);
-      return {loop:{x,y,width,height},startingScore:validateStartingScore(target.startingScore)};
-    });
-  }
+  const bots = readBots(v,obstacles,[spawn,...(traceSpawn ? [traceSpawn] : [])]);
   // Construct the interchange shape explicitly so imported extras cannot ride along.
   return {
     schemaVersion: 1,
@@ -281,11 +266,43 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
     ...(v.mode === undefined ? {} : {mode}),
     ...(mode === 'tracer' ? {trace: v.trace.map(({x,y}:Point)=>({x,y})),traceDifficulty} : {}),
     ...(hotspots!==undefined && {hotspots}),
-    ...(passiveTargets?.length ? {passiveTargets} : {}),
+    ...(bots.length ? {bots} : {}),
     goal: (mode === 'navigation' || mode === 'tracer') && v.goal
       ? {x:v.goal.x,y:v.goal.y,width:v.goal.width,height:v.goal.height}
       : null
   };
+}
+
+function readBots(v:Record<string,unknown>,obstacles:Obstacle[],playerSpawns:Point[]):BotDefinition[] {
+  const arena = v.arena as RoomDefinition['arena'];
+  const legacy = v.bots===undefined;
+  const raw = legacy ? v.passiveTargets ?? (v.passiveTarget===undefined ? [] : [v.passiveTarget]) : v.bots;
+  if (!Array.isArray(raw) || raw.length>maxBots) throw new Error(`A map can contain up to ${maxBots} bots.`);
+  const ids = new Set<string>();
+  const spawns = new Set(playerSpawns.map(({x,y})=>`${x},${y}`));
+  return raw.map((item,index)=>{
+    const label = `Bot ${index+1}`;
+    if (!item || typeof item!=='object') throw new Error(`${label}: invalid definition.`);
+    const patrol = legacy ? item.loop : item.patrol;
+    if (legacy || patrol!==undefined) rect(patrol,`${label} patrol`,arena);
+    const bot = legacy ? {id:`target-${index+1}`,type:'passive-heuristic',x:patrol.x,y:patrol.y,
+      direction:'right',spawnMode:'fixed',respawnDelay:defaultBotRespawnDelay,startingScore:item.startingScore} : item;
+    const {id,type,x,y,direction,spawnMode,respawnDelay=defaultBotRespawnDelay}=bot;
+    if (typeof id!=='string' || !id.trim() || id==='player' || ids.has(id)) throw new Error(`${label}: bot ID must be unique.`);
+    if (type!=='passive-heuristic' || !directions.includes(direction)) throw new Error(`${label}: invalid model or starting direction.`);
+    if (spawnMode!=='fixed' && spawnMode!=='random') throw new Error(`${label}: spawn mode must be fixed or random.`);
+    if (!finite(respawnDelay) || respawnDelay<0) throw new Error(`${label}: respawn delay must be nonnegative seconds.`);
+    const point={x,y};
+    const position=`${x},${y}`;
+    if (!finite(x) || !finite(y) || !insideArena(point,arena) || spawns.has(position) ||
+        obstacles.some(wall=>obstacleContains(wall,point))) {
+      throw new Error(`${label}: spawn must be clear, inside the arena, and separate from other spawns.`);
+    }
+    ids.add(id);
+    spawns.add(position);
+    return {id,type,x,y,direction,spawnMode,respawnDelay,startingScore:validateStartingScore(bot.startingScore),
+      ...(patrol && {patrol:{x:patrol.x,y:patrol.y,width:patrol.width,height:patrol.height}})};
+  });
 }
 // Trainer input limit in points, independent of the profile’s growth curve.
 export const maxStartingScore = 100_000;

@@ -23,7 +23,10 @@ export function resizeArena(original:RoomDefinition,edge:WallEdge,delta:Point):R
     include(box[axis],box[axis]+box[dimension]);
   }
   if (original.goal) include(original.goal[axis],original.goal[axis]+original.goal[dimension]);
-  for (const {loop} of original.passiveTargets ?? []) include(loop[axis],loop[axis]+loop[dimension],true);
+  for (const bot of original.bots ?? []) {
+    includePoint(bot);
+    if (bot.patrol) include(bot.patrol[axis],bot.patrol[axis]+bot.patrol[dimension]);
+  }
   includePoint(original.spawn);
   for (const points of [original.trace,original.food,original.hotspots]) {
     for (const point of points ?? []) includePoint(point);
@@ -42,7 +45,10 @@ export function resizeArena(original:RoomDefinition,edge:WallEdge,delta:Point):R
     for (const points of [room.obstacles,room.trace,room.food,room.hotspots]) {
       for (const point of points ?? []) shift(point);
     }
-    for (const {loop} of room.passiveTargets ?? []) shift(loop);
+    for (const bot of room.bots ?? []) {
+      shift(bot);
+      if (bot.patrol) shift(bot.patrol);
+    }
   }
   return room;
 }

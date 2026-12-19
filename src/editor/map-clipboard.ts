@@ -19,6 +19,8 @@ export function isEmptyPastePoint(room:RoomDefinition, point:Point, worldPerPixe
   if (!insideArena(point,room.arena) || room.obstacles.some(wall=>obstacleContains(wall,point,true))) return false;
   if (room.food?.some(food=>Math.hypot(food.x-point.x,food.y-point.y)<=Math.max(.135,5*worldPerPixel))) return false;
 
+  if (room.bots?.some(bot=>Math.hypot(bot.x-point.x,bot.y-point.y)<=Math.max(.14,12*worldPerPixel))) return false;
+
   const mode = modeFor(room);
   if (mode==='navigation' && room.goal && contains(room.goal,point)) return false;
   if (mode==='survival' && hotspotAt(room,point,worldPerPixel)) return false;
@@ -44,7 +46,8 @@ export function wallPasteAt(room:RoomDefinition, wall:WallCopy, point:Point) {
   if (!placement) return null;
   const traceStart = modeFor(room)==='tracer' ? room.trace?.[0] : undefined;
   if (obstacleContains(placement,room.spawn) || (traceStart && obstacleContains(placement,traceStart)) ||
-      room.food?.some(food=>obstacleContains(placement,food))) return null;
+      room.food?.some(food=>obstacleContains(placement,food)) ||
+      room.bots?.some(bot=>obstacleContains(placement,bot))) return null;
   return placement;
 }
 

@@ -1,4 +1,4 @@
-import { contains, directionBetween, hotspotBounds, insideArena, isHexColor, maxHotspots, modeFor, timingBounds, vector, type Hotspot, type Obstacle, type Point, type Rect, type RoomDefinition } from '../domain/model.ts';
+import { contains, directionBetween, hotspotBounds, insideArena, isHexColor, maxBots, maxHotspots, modeFor, timingBounds, vector, type BotDefinition, type Hotspot, type Obstacle, type Point, type Rect, type RoomDefinition } from '../domain/model.ts';
 import { obstacleColor } from '../rendering/colors.ts';
 import { cardinalRotation, fitObstacle, obstacleBounds, obstacleContains, obstacleCorners, obstacleEpsilon, rectCenter, rotateAround, rotateOffset } from '../domain/obstacles.ts';
 import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
@@ -6,7 +6,7 @@ import { segmentRectFraction } from '../physics/geometry.ts';
 import { setHotspotRepeat, setHotspotTiming } from './hotspot-fields.ts';
 
 type SpawnObject = {kind:'spawn'; value:RoomDefinition['spawn']; trace?:Point[]; endBox?:Rect};
-export type MapObject = {kind:'wall'; value:Obstacle} | {kind:'hotspot'; value:Hotspot} | {kind:'goal'; value:Rect} | SpawnObject;
+export type MapObject = {kind:'wall'; value:Obstacle} | {kind:'hotspot'; value:Hotspot} | {kind:'goal'; value:Rect} | {kind:'bot'; value:BotDefinition} | SpawnObject;
 export const objectKey = (object:MapObject) => object.kind==='goal' || object.kind==='spawn'
   ? object.kind : `${object.kind}:${object.value.id}`;
 
@@ -23,6 +23,7 @@ export function mapObjects(room:RoomDefinition):MapObject[] {
     ...room.obstacles.map(value=>({kind:'wall',value} as const)),
     ...(mode==='survival' ? room.hotspots ?? [] : []).map(value=>({kind:'hotspot',value} as const)),
     ...(mode==='navigation' && room.goal ? [{kind:'goal',value:room.goal} as const] : []),
+    ...(room.bots ?? []).map(value=>({kind:'bot',value} as const)),
     spawnObjectFor(room),
   ];
 }
@@ -32,13 +33,13 @@ export function selectionRect(a:Point,b:Point):Rect {
 }
 
 export function objectOutline(object:MapObject):Point[] {
-  if (object.kind==='spawn') return [object.value];
+  if (object.kind==='spawn' || object.kind==='bot') return [object.value];
   return obstacleCorners(object.kind==='hotspot' ? hotspotBounds(object.value) : object.value);
 }
 
 export function objectsInBox(objects:MapObject[],box:Rect) {
   return objects.filter(object=>{
-    if (object.kind==='spawn') return contains(box,object.value);
+    if (object.kind==='spawn' || object.kind==='bot') return contains(box,object.value);
     const outline = objectOutline(object);
     return outline.some((point,i)=>segmentRectFraction(point,outline[(i+1)%outline.length],box)!==null) ||
       (object.kind==='wall' ? obstacleContains(object.value,box,true)
@@ -55,7 +56,7 @@ export function selectionBounds(objects:MapObject[], centerInset?:number):Rect {
   return enclosingRect(objects.map(object=>{
     if (object.kind==='wall') return obstacleBounds(object.value);
     if (object.kind==='goal') return object.value;
-    if (object.kind==='spawn') return {...object.value,width:0,height:0};
+    if (object.kind==='spawn' || object.kind==='bot') return hotspotBounds({...object.value,radius:centerInset ?? 0});
     return centerInset===undefined ? hotspotBounds(object.value) : hotspotBounds({...object.value,radius:centerInset});
   }));
 }
@@ -79,6 +80,8 @@ export function translateObjects(objects:MapObject[],delta:Point,arena:RoomDefin
 export function updateObjects(room:RoomDefinition,objects:MapObject[]) {
   const walls = new Map(objects.filter(object=>object.kind==='wall').map(({value})=>[value.id,value]));
   const hotspots = new Map(objects.filter(object=>object.kind==='hotspot').map(({value})=>[value.id,value]));
+  const bots = new Map(objects.filter(object=>object.kind==='bot').map(({value})=>[value.id,value]));
+  if (room.bots) room.bots = room.bots.map(bot=>bots.get(bot.id) ?? bot);
   room.obstacles = room.obstacles.map(wall=>walls.get(wall.id) ?? wall);
   if (room.hotspots) room.hotspots = room.hotspots.map(spot=>hotspots.get(spot.id) ?? spot);
   room.goal = objects.find(object=>object.kind==='goal')?.value ?? room.goal;
@@ -92,20 +95,29 @@ export function updateObjects(room:RoomDefinition,objects:MapObject[]) {
 export function removeObjects(room:RoomDefinition,keys:Set<string>) {
   room.obstacles = room.obstacles.filter(wall=>!keys.has(`wall:${wall.id}`));
   if (room.hotspots) room.hotspots = room.hotspots.filter(spot=>!keys.has(`hotspot:${spot.id}`));
+  if (room.bots) room.bots = room.bots.filter(bot=>!keys.has(`bot:${bot.id}`));
   if (keys.has('goal')) room.goal = null;
 }
 
-export function objectsClearSpawn(room:RoomDefinition,objects:MapObject[]) {
+export function objectsClearSpawn(room:RoomDefinition,objects:MapObject[],copying=false) {
   const spawn = objects.find(object=>object.kind==='spawn');
-  const movedWalls = objects.filter(object=>object.kind==='wall').map(({value})=>value);
-  if (spawn) {
-    const movedIds = new Set(movedWalls.map(wall=>wall.id));
-    const walls = [...movedWalls,...room.obstacles.filter(wall=>!movedIds.has(wall.id))];
-    const points = spawn.trace ? [room.spawn,spawn.value] : [spawn.value];
-    return walls.every(wall=>points.every(point=>!obstacleContains(wall,point)));
+  const walls = objects.filter(object=>object.kind==='wall').map(({value})=>value);
+  const bots = objects.filter(object=>object.kind==='bot').map(({value})=>value);
+  const movedWalls = new Set(walls.map(wall=>wall.id));
+  const movedBots = new Set(bots.map(bot=>bot.id));
+  const player = spawn && !spawn.trace ? spawn.value : room.spawn;
+  const traceStart = spawn?.trace?.[0] ?? room.trace?.[0];
+  const playerSpawns = [player,...(traceStart ? [traceStart] : [])];
+  const botSpawns = [...bots,...(room.bots ?? []).filter(bot=>copying || !movedBots.has(bot.id))];
+  const occupied = new Set(playerSpawns.map(({x,y})=>`${x},${y}`));
+  for (const bot of botSpawns) {
+    const position = `${bot.x},${bot.y}`;
+    if (!insideArena(bot,room.arena) || occupied.has(position)) return false;
+    occupied.add(position);
   }
-  const points = [room.spawn,...(room.trace?.slice(0,1) ?? [])];
-  return movedWalls.every(wall=>points.every(point=>!obstacleContains(wall,point)));
+  const existingWalls = room.obstacles.filter(wall=>copying || !movedWalls.has(wall.id));
+  return walls.every(wall=>[...playerSpawns,...botSpawns].every(point=>!obstacleContains(wall,point))) &&
+    [...(spawn ? playerSpawns : []),...bots].every(point=>existingWalls.every(wall=>!obstacleContains(wall,point)));
 }
 
 export function snappedRotation(pivot:Point,start:Point,current:Point,initialAngle=0) {
@@ -129,6 +141,10 @@ export function rotateObjects(room:RoomDefinition,objects:MapObject[],pivot:Poin
       return {...object,value:{...rotateAround(pivot,object.value,degrees),direction:directionBetween({x:0,y:0},heading)},
         trace:object.trace?.map(point=>rotateAround(pivot,point,degrees)),endBox:object.endBox && turnBox(object.endBox)};
     }
+    if (object.kind==='bot') {
+      const heading = rotateOffset(vector[object.value.direction],degrees);
+      return {...object,value:{...object.value,...rotateAround(pivot,object.value,degrees),direction:directionBetween({x:0,y:0},heading)}};
+    }
     if (object.kind==='hotspot') {
       return {...object,value:{...object.value,...rotateAround(pivot,object.value,degrees)}};
     }
@@ -140,7 +156,7 @@ export function rotateObjects(room:RoomDefinition,objects:MapObject[],pivot:Poin
     return {...object,value:turnBox(object.value)};
   });
   const fits = rotated.every(object=>{
-    if (object.kind==='hotspot') return insideArena(object.value,room.arena);
+    if (object.kind==='hotspot' || object.kind==='bot') return insideArena(object.value,room.arena);
     if (object.kind==='spawn') return (object.trace ?? [object.value]).every(point=>insideArena(point,room.arena)) &&
       (!object.endBox || (object.endBox.x>=0 && object.endBox.y>=0 &&
         object.endBox.x+object.endBox.width<=room.arena.width && object.endBox.y+object.endBox.height<=room.arena.height));
@@ -156,13 +172,14 @@ export function placeObjects(room:RoomDefinition,objects:MapObject[],point:Point
   if (!objects.length || objects.some(object=>object.kind==='spawn')) return null;
   const walls = objects.filter(object=>object.kind==='wall');
   const hotspots = objects.filter(object=>object.kind==='hotspot');
-  if (room.obstacles.length+walls.length>500 || (room.hotspots?.length ?? 0)+hotspots.length>maxHotspots ||
+  const bots = objects.filter(object=>object.kind==='bot');
+  if ((room.bots?.length ?? 0)+bots.length>maxBots || room.obstacles.length+walls.length>500 || (room.hotspots?.length ?? 0)+hotspots.length>maxHotspots ||
       (hotspots.length && modeFor(room)!=='survival') ||
       (objects.some(object=>object.kind==='goal') && (room.goal || modeFor(room)!=='navigation'))) return null;
   const bounds = selectionBounds(objects,0);
   if (bounds.width>room.arena.width || bounds.height>room.arena.height) return null;
   const placed = translateObjects(objects,{x:point.x-bounds.x-bounds.width/2,y:point.y-bounds.y-bounds.height/2},room.arena);
-  if (!objectsClearSpawn(room,placed) || placed.some(object=>object.kind==='wall' &&
+  if (!objectsClearSpawn(room,placed,true) || placed.some(object=>object.kind==='wall' &&
       room.food?.some(point=>obstacleContains(object.value,point)))) return null;
   return placed;
 }
@@ -176,7 +193,7 @@ export type ObjectField = typeof wallFields[number] | typeof hotspotFields[numbe
 export type ObjectFieldValue = number|boolean|string;
 
 export function objectFields(object:MapObject):readonly ObjectField[] {
-  if (object.kind==='spawn') return [];
+  if (object.kind==='spawn' || object.kind==='bot') return [];
   if (object.kind==='wall') return [...wallFields,'color',object.value.kind==='snake-segment' ? 'tracerColor' : 'borderColor'];
   if (object.kind==='goal') return ['width','height'];
   return object.value.repeat===undefined ? hotspotFields.slice(0,-2) : hotspotFields;
@@ -203,13 +220,13 @@ export function objectFieldValue(object:MapObject,key:ObjectField):ObjectFieldVa
     const [timing,bound] = timingField(key);
     return timingBounds(object.value[timing]!)[bound];
   }
-  if (object.kind!=='spawn' && (key==='width' || key==='height')) return object.value[key];
+  if (object.kind!=='spawn' && object.kind!=='bot' && (key==='width' || key==='height')) return object.value[key];
   if (object.kind==='wall' && key==='boostable') return object.value.boostable;
   return 0;
 }
 
 export function editObjectField(object:MapObject,key:ObjectField,value:ObjectFieldValue,arena:RoomDefinition['arena']):MapObject|null {
-  if (object.kind==='spawn') return null;
+  if (object.kind==='spawn' || object.kind==='bot') return null;
   if (!objectFields(object).includes(key)) return null;
   if (object.kind==='wall' && isObjectColorField(key)) {
     return isHexColor(value) ? {...object,value:{...object.value,[key]:value}} : null;
