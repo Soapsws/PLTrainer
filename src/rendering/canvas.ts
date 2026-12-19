@@ -6,6 +6,7 @@ import { paintRotationWidget, rotationWidget, wallHandles } from './wall-handles
 import { obstacleCorners } from '../domain/obstacles.ts';
 import { defaultColors, type Colors } from './colors.ts';
 import { arenaBackdrop, paintArena, paintWall } from './arena.ts';
+import { snakeCornerJoins } from './snake-corners.ts';
 import { paintBoostEffect } from './boost-effect.ts';
 import { paintFood, paintFoodPull } from './food.ts';
 import { foodEnabled } from '../physics/calibrated-profile.ts';
@@ -89,7 +90,8 @@ const editor = Boolean(handlePixelSize);
 paintArena(ctx,room.arena,t,modePixel,editor,colors.wallBorder);
 if (modeFor(room)==='navigation' && room.goal) paintGoal(ctx,room.goal,modePixel,colors.endpoint);
 if (run && playerBelow) paintPlayer(run);
-for (const wall of room.obstacles) paintWall(ctx,wall,t,modePixel,editor,wall.id===selected,displayMode);
+const joins = displayMode==='xray' ? undefined : snakeCornerJoins(room.obstacles);
+for (const wall of room.obstacles) paintWall(ctx,wall,t,modePixel,editor,wall.id===selected,displayMode,joins?.get(wall.id));
 const pastePreview = appearance?.editor?.pastePreview;
 if (editor && pastePreview) {
   const [first,...corners] = obstacleCorners(pastePreview);
@@ -164,10 +166,18 @@ if (!run && (!tracer || appearance?.editor)) {
   const spawn = trace?.[0] ?? room.spawn;
   const direction = trace && trace.length>=2 ? directionBetween(trace[0],trace[1]) : room.spawn.direction;
   const heading = vector[direction];
+  const radius = tracer ? 6*modePixel : .22;
   ctx.fillStyle = '#f6c874';
   ctx.beginPath();
-  ctx.arc(spawn.x,spawn.y,tracer ? 6*modePixel : .22,0,Math.PI*2);
+  ctx.arc(spawn.x,spawn.y,radius,0,Math.PI*2);
   ctx.fill();
+  if (appearance?.editor?.spawnSelected) {
+    ctx.beginPath();
+    ctx.arc(spawn.x,spawn.y,radius+4*modePixel,0,Math.PI*2);
+    ctx.strokeStyle = '#fff6a5';
+    ctx.lineWidth = 2*modePixel;
+    ctx.stroke();
+  }
   ctx.strokeStyle = '#f6c874';
   ctx.lineWidth = 2/t.scale;
   ctx.beginPath();

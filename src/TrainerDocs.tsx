@@ -80,9 +80,10 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
       <section>
         <h3>Map editor</h3>
         <ul>
-          <li>Shift-click to add or remove walls, snake segments, hotspots, or a Navigation goal from the selection. Right-drag to draw a selection box. Drag a selected object to move the group, or use the inspector to copy, delete, or edit shared fields.</li>
+          <li>Shift-click to add or remove objects or the spawn marker from the selection. Right-drag to draw a selection box. Drag a selected item to move the group. In Tracer, moving or rotating the spawn with a group carries the target route with it.</li>
           <li>Click the title to rename the map. Use the toolbar to choose a gamemode and set starting score, extra latency, speed multiplier, and countdown. Confirming a gamemode change removes the previous mode’s unique elements.</li>
           <li>Drag the round rotation handle on a wall, snake segment, Navigation goal, or group to rotate it in 90° steps. Groups rotate around their shared center. Use the square handles to resize a single object. Right-click a wall, snake segment, or hotspot to copy it, then right-click empty space to paste.</li>
+          <li>Hold <kbd>Alt</kbd> (<kbd>Option</kbd> on Mac) while dragging a snake segment to snap its endpoint to a matching perpendicular segment. Joined bodies render a square corner.</li>
           <li>Left-click the arena border or empty floor to show its resize arrows. Drag an arrow to move that edge. You can shrink the arena up to the objects and spawn points it contains.</li>
           <li>In Tracer, use <strong>Draw trace</strong> to place cardinal corners or <strong>Play to Create Trace</strong> to record a route. Finish the recording with <kbd>Space</kbd> and choose <strong>Confirm</strong> to use it.</li>
           <li>In Survival, a hotspot warns, becomes lethal, then waits out its respawn delay before the next warning. Timing ranges let each duration vary between activations.</li>

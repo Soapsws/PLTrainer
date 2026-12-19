@@ -107,9 +107,9 @@ export function paintArena(ctx:CanvasRenderingContext2D, arena:RoomDefinition['a
 }
 
 export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, t:Transform,
-  pixel:number, editor:boolean, selected:boolean, displayMode:'snake'|'both'|'xray') {
+  pixel:number, editor:boolean, selected:boolean, displayMode:'snake'|'both'|'xray', joins?:readonly Rect[]) {
   const {x,y,width,height} = obstacleBounds(wall);
-  const margin = 24*pixel;
+  const margin = 24*pixel+(joins?.length ? wall.height/2 : 0);
   if (x+width < -t.ox/t.scale-margin || y+height < -t.oy/t.scale-margin ||
     x > (ctx.canvas.width-t.ox)/t.scale+margin || y > (ctx.canvas.height-t.oy)/t.scale+margin) return;
   ctx.save();
@@ -123,6 +123,10 @@ export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, t:Transfo
       ctx.strokeStyle = obstacleColor(wall,'color');
       ctx.lineWidth = wall.height;
       ctx.stroke();
+      if (joins) {
+        ctx.fillStyle = ctx.strokeStyle;
+        for (const box of joins) ctx.fillRect(box.x,box.y,box.width,box.height);
+      }
     }
     if (displayMode!=='snake') {
       ctx.strokeStyle = obstacleColor(wall,'tracerColor');

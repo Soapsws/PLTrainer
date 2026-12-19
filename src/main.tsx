@@ -8,12 +8,13 @@ import { capturePNG,loadScreenCamSettings,saveScreenCamSettings } from './render
 import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeObstacle, resizeWallEdge, rotationWidget, wallHandleAt, type RotationWidget, type WallEdge } from './rendering/wall-handles.ts';
-import { fitObstacle, obstacleContains, rotateAround } from './domain/obstacles.ts';
+import { fitObstacle, obstacleBounds, obstacleContains, obstacleEpsilon, rotateAround } from './domain/obstacles.ts';
 import { minSnakeThickness, maxSnakeThickness } from './physics/snake-size.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
+import { snapSnakeCorner } from './rendering/snake-corners.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
 import { ObjectColors, SelectionInspector } from './editor/SelectionInspector.tsx';
-import { editObjectField,isObjectColorField,mapObjects,objectKey,objectOutline,objectsClearSpawn,objectsInBox,placeObjects,removeObjects,rotateObjects,selectionBounds,selectionRect,snappedRotation,translateObjects,updateObjects,type MapObject,type ObjectField,type ObjectFieldValue } from './editor/object-selection.ts';
+import { editObjectField,isObjectColorField,mapObjects,objectKey,objectOutline,objectsClearSpawn,objectsInBox,placeObjects,removeObjects,rotateObjects,selectionBounds,selectionRect,snappedRotation,spawnObjectFor,translateObjects,updateObjects,type MapObject,type ObjectField,type ObjectFieldValue } from './editor/object-selection.ts';
 import {recordDraft,startHistory,undoDraft} from './editor/history.ts';
 import {resizeArena} from './editor/arena-resize.ts';
 import {moveTraceStart,pointInArena} from './editor/trace-path.ts';
@@ -41,7 +42,7 @@ const nextDisplayMode = (mode:SnakeDisplayMode):SnakeDisplayMode =>
 
 function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawRef,resetViewRef,allowNavigation=false,displayMode='snake',colors=defaultColors,editorOverlay}:{
   room:RoomDefinition;run?:SimulationState|null;selected?:string|null;
-  onPointer?:(p:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean,viewport:Rect)=>string|void;
+  onPointer?:(p:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean,viewport:Rect,altKey:boolean)=>string|void;
   onMapClick?:(point:Point,worldPerPixel:number,client:Point,secondary:boolean)=>void;
   onSelectionBox?:(box:Rect|null,commit:boolean)=>void;
   drawRef?:React.RefObject<(()=>void)|null>;
@@ -202,14 +203,15 @@ function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawR
     }
 
     const {point,worldPerPixel,viewport} = mapPoint(canvas,client);
-    const cursor = drag?.pan ? undefined : onPointer?.(point,kind==='cancel' ? 'up' : kind,worldPerPixel,event.shiftKey,viewport);
+    const cursor = drag?.pan ? undefined : onPointer?.(point,kind==='cancel' ? 'up' : kind,worldPerPixel,event.shiftKey,viewport,event.altKey);
 
     if (kind === 'down') {
       const pan = navigable && (!onPointer || cursor === 'grab')
         ? {x:view.current.x,y:view.current.y}
         : undefined;
       pointerDrag.current = {id:event.pointerId,start:client,pan,moved:false,
-        menu:Boolean(onMapClick && !event.shiftKey && cursor!=='crosshair' && cursor!=='grabbing' && !cursor?.endsWith('-resize'))};
+        menu:Boolean(onMapClick && !event.shiftKey && !event.altKey &&
+          cursor!=='crosshair' && cursor!=='grabbing' && !cursor?.endsWith('-resize'))};
       canvas.setPointerCapture(event.pointerId);
       canvas.style.cursor = pan ? 'grabbing' : cursor ?? '';
     } else {
@@ -596,7 +598,7 @@ function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
 type StartTraceRecording = (draft:RoomDefinition, apply:(points:Point[])=>void)=>void;
 type MapClipboardItem = {kind:'wall';data:WallCopy} | {kind:'hotspot';data:HotspotCopy} | {kind:'group';data:MapObject[]};
 const componentName = (item:MapClipboardItem) => item.kind==='wall' && item.data.kind==='snake-segment'
-  ? 'snake segment' : item.kind==='group' ? item.data.length===1 ? 'goal' : 'selection' : item.kind;
+  ? 'snake segment' : item.kind==='group' ? item.data.length===1 ? item.data[0].kind : 'selection' : item.kind;
 type ComponentMenu = {client:Point} & ({kind:'copy';item:MapClipboardItem} | {kind:'paste';point:Point});
 
 function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
@@ -607,6 +609,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const {draft,json:draftJSON} = history.present;
   const [sel,setSel] = useState<string|null>(null);
   const [goalSelected,setGoalSelected] = useState(false);
+  const [spawnSelected,setSpawnSelected] = useState(false);
   const [groupKeys,setGroupKeys] = useState<string[]>([]);
   const [arenaSelected,setArenaSelected] = useState(false);
   const [arenaResize,setArenaResize] = useState<EditorOverlay['arenaResize']>(null);
@@ -645,6 +648,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     tools.selectHotspot('');
     setSel(id);
     setGoalSelected(false);
+    setSpawnSelected(false);
   };
   const editSelectedWall = (edit:(wall:Obstacle)=>Obstacle) => change(room=>{
     const index = room.obstacles.findIndex(wall=>wall.id===sel);
@@ -660,12 +664,14 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const gameMode = modeFor(draft);
   const tracePoints = gameMode==='tracer' ? draft.trace : undefined;
   const traceStart = tracePoints?.[0];
-  const spawn = traceStart ?? draft.spawn;
+  const spawnObject = spawnObjectFor(draft);
+  const spawn = spawnObject.value;
   const goal = roomGoal(draft);
   const objects = mapObjects(draft);
   const groupObjects = objects.filter(object=>groupKeys.includes(objectKey(object)));
   const selection = groupKeys.length ? groupObjects : objects.filter(object=>object.kind==='wall' ? object.value.id===sel
-    : object.kind==='hotspot' ? object.value.id===tools.hotspotId : goalSelected);
+    : object.kind==='hotspot' ? object.value.id===tools.hotspotId : object.kind==='spawn' ? spawnSelected : goalSelected);
+  const copyableGroup = groupObjects.filter(object=>object.kind!=='spawn');
   const rotationObjects:MapObject[] = groupObjects.length>1 ? groupObjects : selected ? [{kind:'wall',value:selected}]
     : goalSelected && gameMode==='navigation' && goal ? [{kind:'goal',value:goal}] : [];
   const rotationBounds = !tools.active && rotationObjects.length ? selectionBounds(rotationObjects) : undefined;
@@ -677,6 +683,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setSel(single?.kind==='wall' ? single.value.id : null);
     tools.selectHotspot(single?.kind==='hotspot' ? single.value.id : '');
     setGoalSelected(single?.kind==='goal');
+    setSpawnSelected(single?.kind==='spawn');
   };
   const [copiedItem,setCopiedItem] = useState<MapClipboardItem|null>(null);
   const [componentMenu,setComponentMenu] = useState<ComponentMenu|null>(null);
@@ -688,7 +695,10 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const pastePreview = hotspotPlacement ? hotspotBounds(hotspotPlacement) : groupPlacement ? selectionBounds(groupPlacement) : wallPlacement;
   const canPaste = copiedItem && (copiedItem.kind!=='hotspot' || gameMode==='survival');
   const wallAt = (point:Point) => [...draft.obstacles].reverse().find(wall=>obstacleContains(wall,point,true));
+  const spawnAt = (point:Point,pixel:number) => Math.hypot(point.x-spawn.x,point.y-spawn.y) <
+    Math.max(12*pixel,gameMode==='tracer' ? 0 : .22);
   const objectAt = (point:Point,pixel:number):MapObject|undefined => {
+    if (spawnAt(point,pixel)) return spawnObject;
     const hotspot = hotspotAt(draft,point,pixel)?.spot;
     if (hotspot) return {kind:'hotspot',value:hotspot};
     if (gameMode==='navigation' && goal && containsPoint(goal,point)) return {kind:'goal',value:goal};
@@ -700,7 +710,11 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     const hit = objectAt(point,worldPerPixel);
     if (groupObjects.length && !secondary) return;
     if (secondary && hit && groupKeys.includes(objectKey(hit))) {
-      setComponentMenu({kind:'copy',item:{kind:'group',data:groupObjects},client});
+      setComponentMenu({kind:'copy',item:{kind:'group',data:copyableGroup},client});
+      return;
+    }
+    if (hit?.kind==='spawn') {
+      setComponentMenu(null);
       return;
     }
     if (gameMode==='navigation' && goal && (containsPoint(goal,point) || wallHandleAt(goal,point,worldPerPixel))) {
@@ -712,6 +726,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     }
     setGroupKeys([]);
     setGoalSelected(false);
+    setSpawnSelected(false);
     const hotspotHit = hotspotAt(draft,point,worldPerPixel);
     if (hotspotHit) {
       const {id,radius,start,warning,active,repeat} = hotspotHit.spot;
@@ -749,7 +764,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         for (const object of copies) {
           if (object.kind==='wall') room.obstacles.push(object.value);
           else if (object.kind==='hotspot') (room.hotspots ??= []).push(object.value);
-          else room.goal = object.value;
+          else if (object.kind==='goal') room.goal = object.value;
         }
       });
       selectObjects(copies);
@@ -796,6 +811,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (mode==='json') return;
     tools.reset();
     setArenaSelected(false);
+    setSpawnSelected(false);
     setGroupKeys([]);
     setComponentMenu(null);
     setJson(null);
@@ -812,6 +828,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     tools.reset();
     drag.current = null;
     setArenaSelected(false);
+    setSpawnSelected(false);
     setArenaResize(null);
     setGroupKeys([]);
     setHistory(previous=>recordDraft(previous,definition));
@@ -833,6 +850,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (!pendingMode) return;
     setComponentMenu(null);
     setGoalSelected(false);
+    setSpawnSelected(false);
     setGroupKeys([]);
     if (pendingMode.definition) applyDefinition(pendingMode.definition);
     else {
@@ -848,7 +866,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (box) setComponentMenu(null);
     if (box && commit) selectObjects(objectsInBox(objects,box));
   };
-  const onPointer = (point:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean,viewport:Rect) => {
+  const onPointer = (point:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean,viewport:Rect,altKey:boolean) => {
     const canvasPoint = {x:point.x-viewport.x,y:point.y-viewport.y};
     const arenaEdge = arenaSelected && wallHandleAt({x:0,y:0,...draft.arena},point,worldPerPixel);
     const wallEdge = selected && wallHandleAt(selected,point,worldPerPixel);
@@ -889,6 +907,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       if (hotspotEdge) {
         setGroupKeys([]);
         setGoalSelected(false);
+        setSpawnSelected(false);
         setArenaSelected(false);
         setSel(null);
         return tools.pointer(point,kind,worldPerPixel,gesture.current);
@@ -909,6 +928,14 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       }
       if (groupKeys.length) setGroupKeys([]);
       setGoalSelected(false);
+      setSpawnSelected(false);
+      if (!tools.active && spawnAt(point,worldPerPixel)) {
+        selectObjects([spawnObject]);
+        drag.current = traceStart && tracePoints
+          ? {kind:'trace-start',start:point,original:traceStart,points:tracePoints}
+          : {kind:'spawn',start:point,original:draft.spawn};
+        return 'move';
+      }
     }
     const group = gesture.current;
     if (kind==='up') gesture.current = undefined;
@@ -965,18 +992,11 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       return;
     }
 
-    const onSpawn = Math.hypot(point.x-spawn.x,point.y-spawn.y) < 12*worldPerPixel;
+    const onSpawn = spawnAt(point,worldPerPixel);
     if (kind === 'down') {
       setArenaSelected(false);
       tools.selectHotspot('');
       const start = point;
-      if (gameMode==='tracer' && onSpawn) {
-        drag.current = traceStart && tracePoints
-          ? {kind:'trace-start',start,original:traceStart,points:tracePoints}
-          : {kind:'spawn',start,original:draft.spawn};
-        setSel(null);
-        return 'move';
-      }
       if (goal && containsPoint(goal,point)) {
         setGoalSelected(gameMode==='navigation');
         drag.current = {kind:'goal-move',start,original:goal};
@@ -991,10 +1011,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         return corner ? 'nwse-resize' : 'move';
       }
       setSel(null);
-      if (onSpawn) {
-        drag.current = {kind:'spawn', start, original:{...draft.spawn}};
-        return 'move';
-      }
       if (border) {
         setArenaSelected(true);
         setComponentMenu(null);
@@ -1005,7 +1021,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
 
     const active = drag.current;
     if (!active) {
-      if (gameMode==='tracer' && onSpawn) return 'move';
+      if (onSpawn) return 'move';
       return border ? 'pointer' : undefined;
     }
     const {start, original} = active;
@@ -1030,7 +1046,19 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             next.height = Math.max(.1,Math.min(room.arena.height-next.y,next.height+delta.y));
           }
           const fitted = fitObstacle(next,room.arena);
-          if (fitted) Object.assign(wall,fitted);
+          if (!fitted) break;
+          if (altKey && active.kind==='wall-move' && fitted.kind==='snake-segment') {
+            const snapped = snapSnakeCorner(fitted,room.obstacles,Math.min(8*worldPerPixel,.25));
+            const bounds = obstacleBounds(snapped);
+            if (bounds.x>=-obstacleEpsilon && bounds.y>=-obstacleEpsilon &&
+                bounds.x+bounds.width<=room.arena.width+obstacleEpsilon && bounds.y+bounds.height<=room.arena.height+obstacleEpsilon &&
+                objectsClearSpawn(room,[{kind:'wall',value:snapped}]) &&
+                !room.food?.some(point=>obstacleContains(snapped,point))) {
+              Object.assign(wall,snapped);
+              break;
+            }
+          }
+          Object.assign(wall,fitted);
           break;
         }
         case 'goal-edge':
@@ -1104,7 +1132,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           event.metaKey || event.ctrlKey || event.altKey || editorRef.current?.closest('[hidden]')) return;
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],dialog')) return;
       if (event.key==='Escape') {
-        if (!groupKeys.length && !arenaSelected) return;
+        if (!groupKeys.length && !arenaSelected && !spawnSelected) return;
         selectObjects([]);
       } else if (groupObjects.length) {
         deleteSelection();
@@ -1143,6 +1171,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setSel(null);
     setGroupKeys([]);
     setGoalSelected(false);
+    setSpawnSelected(false);
     setComponentMenu(null);
     setError('');
     setJson(null);
@@ -1207,7 +1236,9 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     <div className="editor-main">
       <section className="map-panel">
         <CanvasView room={draft} colors={colors} displayMode={displayMode} selected={sel} allowNavigation
-          editorOverlay={{...tools.overlay,pastePreview,goalSelected,arenaSelected,arenaResize,groupOutlines:groupObjects.map(objectOutline),selectionBox:marquee,rotationBounds,rotationDrag}}
+          editorOverlay={{...tools.overlay,pastePreview,goalSelected,arenaSelected,arenaResize,
+            spawnSelected:spawnSelected || groupKeys.includes('spawn'),
+            groupOutlines:copyableGroup.map(objectOutline),selectionBox:marquee,rotationBounds,rotationDrag}}
           onPointer={mode==='visual' ? onPointer : undefined}
           onMapClick={mode==='visual' ? openComponentMenu : undefined}
           onSelectionBox={mode==='visual' ? onSelectionBox : undefined}/>
@@ -1235,7 +1266,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         </> : groupObjects.length>1 ?
           <SelectionInspector key={groupKeys.join('|')} objects={groupObjects}
             onMove={moveSelection} onField={editSelection} onDelete={deleteSelection}
-            onCopy={()=>{setCopiedItem({kind:'group',data:groupObjects});setComponentMenu(null)}}/>
+            onCopy={()=>{setCopiedItem({kind:'group',data:copyableGroup});setComponentMenu(null)}}/>
         : <>
           <p className="note">Map positions and dimensions use world units.</p>
           {tools.controls}
@@ -1734,13 +1765,14 @@ const saveDefinition = (map:StoredRoom, definition:RoomDefinition) => {
     else {
       run.room.playerLayer = definition.playerLayer;
       const styles = new Map(definition.obstacles.map(obstacle=>[obstacle.id,obstacle]));
-      for (const obstacle of run.room.obstacles) {
+      run.room.obstacles = run.room.obstacles.map(obstacle=>{
         const style = styles.get(obstacle.id);
         if (style && style.kind===obstacle.kind) {
           const {color,borderColor,tracerColor} = style;
-          Object.assign(obstacle,{color,borderColor,tracerColor});
+          return {...obstacle,color,borderColor,tracerColor};
         }
-      }
+        return obstacle;
+      });
       paintRunRef.current?.();
     }
   }
