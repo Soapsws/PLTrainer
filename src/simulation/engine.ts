@@ -8,6 +8,7 @@ import {createBodyState, updateFoodTick} from './body-state.ts';
 import { advanceHotspotSchedule, createHotspotSchedule, hotspotContact, hotspotPhase, type HotspotSchedule } from './modes.ts';
 import { sampleTrace, recordTracePoint, startTrace, type TraceRun } from './trace-scoring.ts';
 import {passiveTargetDecisionInterval, passiveTargetLookahead, passiveTargetTurn, type PlannedTurn} from './passive-target.ts';
+import {defensiveLooperTurn,looperDecisionInterval,looperLookahead,type LooperState} from './defensive-looper.ts';
 export type RunResult = { kind:'death'|'completed'; elapsed:number; position:Point; detail:string; opponentId?:string };
 type DirectionEvent = {kind:'direction'; arrivalTime:number; direction:Direction};
 type InputEvent = {time:number; order:number} & (DirectionEvent | {kind:'boost'; held:boolean});
@@ -33,7 +34,7 @@ type FreestyleSession = {
   time:number; lifeStartedAt:number; lastSpawn:SpawnPoint;
   respawn?:{readyAt:number; nextCheck:number};
 };
-type BotSlot = {snake:SimulationState; definition:BotDefinition; nextDecision:number; respawnAt?:number};
+type BotSlot = {snake:SimulationState; definition:BotDefinition; nextDecision:number; respawnAt?:number; looper?:LooperState};
 const EPSILON = 1e-10;
 const copy=(p:Point):Point=>({x:p.x,y:p.y});
 function trim(body:Point[],length:number) { let remaining=length; for(let i=0;i<body.length-1;i++){const a=body[i],b=body[i+1],d=Math.hypot(a.x-b.x,a.y-b.y); if(d>=remaining){ const t=d ? remaining/d : 0; body.splice(i+1,body.length-i-1,{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});return;} remaining-=d; } }
@@ -293,9 +294,9 @@ function worldHit(snake:SimulationState,motion:Motion,motions:SnakeMotion[],dt:n
 
 type VisibleSnake = Pick<SimulationState,'head'|'body'|'direction'|'speed'|'snakeId'>;
 
-function previewTarget(target:SimulationState,seen:VisibleSnake[],turns:PlannedTurn[]) {
+function previewTarget(target:SimulationState,seen:VisibleSnake[],turns:PlannedTurn[],lookahead=passiveTargetLookahead) {
   const start = target.time;
-  const end = start+passiveTargetLookahead;
+  const end = start+lookahead;
   const probe:SimulationState = {...target,body:target.body.slice(),turns:[],pending:[],result:null,
     rubbing:target.rubbing && {...target.rubbing},bodyState:{...target.bodyState,food:[],collectedFood:[]},
     hotspots:target.hotspots.map(schedule=>({...schedule,random:()=>.5}))};
@@ -308,10 +309,10 @@ function previewTarget(target:SimulationState,seen:VisibleSnake[],turns:PlannedT
     const snake:SimulationState = {...probe,snakeId:view.snakeId,head:view.head,body:view.body.slice(),
       direction:view.direction,speed:view.speed,
       // The visible trail could still be growing. Keep its tail inside the forecast.
-      bodyState:{...probe.bodyState,visualLength:length,targetLength:length+view.speed*passiveTargetLookahead}};
-    const hit = target.profile.collision.firstCollision(motionFor(snake,passiveTargetLookahead),target.room.arena,
+      bodyState:{...probe.bodyState,visualLength:length,targetLength:length+view.speed*lookahead}};
+    const hit = target.profile.collision.firstCollision(motionFor(snake,lookahead),target.room.arena,
       target.room.obstacles,null,[]);
-    return {snake,stopsAt:start+passiveTargetLookahead*(hit?.fraction ?? 1)};
+    return {snake,stopsAt:start+lookahead*(hit?.fraction ?? 1)};
   });
   const opponents = projected.map(({snake})=>snake);
 
@@ -418,6 +419,7 @@ function advanceArena(player:SimulationState,targetSeconds:number) {
         if (pose) {
           target.snake = createBotAt(player,target.definition,pose,time);
           target.nextDecision = time;
+          target.looper = undefined;
           target.respawnAt = undefined;
           snakes.push(target.snake);
           target.snake.activeBoost = findBoostSurface(target.snake,target.snake.profile.boost.distance,snakes);
@@ -429,7 +431,8 @@ function advanceArena(player:SimulationState,targetSeconds:number) {
       const bot = target.snake;
       if (bot.result) continue;
       if (target.nextDecision<=time+EPSILON) {
-        target.nextDecision += passiveTargetDecisionInterval;
+        const looper = target.definition.type==='defensive-looper';
+        target.nextDecision += looper ? looperDecisionInterval : passiveTargetDecisionInterval;
         if (!bot.pending.length && !bot.turns.length) {
           const seen = snakes.filter(snake=>snake!==bot);
           let nearest:SimulationState|undefined;
@@ -439,8 +442,11 @@ function advanceArena(player:SimulationState,targetSeconds:number) {
             if (candidate<distance) {nearest=snake;distance=candidate;}
           }
           const sinceTurn = bot.lastTurnAt===null ? Infinity : bot.time-bot.lastTurnAt;
-          const turn = passiveTargetTurn(bot.head,bot.direction,target.definition.patrol ?? defaultPatrol,nearest?.head,sinceTurn,
-            turns=>previewTarget(bot,seen,turns));
+          const patrol = target.definition.patrol ?? defaultPatrol;
+          const forecast = (turns:PlannedTurn[])=>previewTarget(bot,seen,turns,looper ? looperLookahead : passiveTargetLookahead);
+          const turn = looper
+            ? defensiveLooperTurn(bot,target.looper ??= {retryAt:time},seen,patrol,nearest?.head,forecast)
+            : passiveTargetTurn(bot.head,bot.direction,patrol,nearest?.head,sinceTurn,forecast);
           if (turn) queueDirection(bot,turn,bot.time);
         }
       }

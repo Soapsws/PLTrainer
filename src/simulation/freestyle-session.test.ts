@@ -103,3 +103,20 @@ test('Freestyle continuity does not apply to other modes or trace recording',()=
     assert.equal(run.time,run.result?.elapsed);
   }
 });
+
+test('the Freestyle review body is frozen and provides no boost or collision to a bot',()=>{
+  const practice = validateRoom({...room,bots:[{id:'review',type:'passive-heuristic',
+    x:2.15,y:1.5,direction:'down',spawnMode:'fixed',respawnDelay:3}]});
+  const run = createRun(practice,undefined,()=>0);
+  beginFreestyleSession(run);
+  const bot = run.passiveTargets![0];
+  bot.nextDecision = Infinity;
+  advanceTo(run,.21);
+  assert.ok(run.result);
+  const bodyAtDeath = structuredClone(run.body);
+  advanceTo(run,1);
+  assert.deepEqual(run.body,bodyAtDeath);
+  assert.equal(bot.snake.result,null);
+  assert.ok(bot.snake.head.y>2);
+  assert.equal(bot.snake.activeBoost,null);
+});

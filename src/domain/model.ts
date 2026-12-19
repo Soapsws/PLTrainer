@@ -33,7 +33,9 @@ export const maxBots = 8;
 export const defaultBotRespawnDelay = 3;
 export type SpawnMode = 'fixed'|'random';
 export type SpawnPoint = Point & {direction:Direction};
-export type BotDefinition = SpawnPoint & {id:string; type:'passive-heuristic'; spawnMode:SpawnMode;
+export const botTypeNames = {'passive-heuristic':'Passive Heuristic','defensive-looper':'Defensive/Looper'} as const;
+export type BotType = keyof typeof botTypeNames;
+export type BotDefinition = SpawnPoint & {id:string; type:BotType; spawnMode:SpawnMode;
   respawnDelay:number; startingScore:number; patrol?:Rect};
 export type RoomDefinition = { schemaVersion: 1; name: string; description?: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; playerLayer?:PlayerLayer; playerSpawnMode?:SpawnMode; arena: { width: number; height: number }; spawn: SpawnPoint; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; bots?:BotDefinition[] };
 export type PersonalBest =
@@ -294,7 +296,7 @@ function readBots(v:Record<string,unknown>,obstacles:Obstacle[],playerSpawns:Poi
       direction:'right',spawnMode:'fixed',respawnDelay:defaultBotRespawnDelay,startingScore:item.startingScore} : item;
     const {id,type,x,y,direction,spawnMode,respawnDelay=defaultBotRespawnDelay}=bot;
     if (typeof id!=='string' || !id.trim() || id==='player' || ids.has(id)) throw new Error(`${label}: bot ID must be unique.`);
-    if (type!=='passive-heuristic' || !directions.includes(direction)) throw new Error(`${label}: invalid model or starting direction.`);
+    if (typeof type!=='string' || !Object.hasOwn(botTypeNames,type) || !directions.includes(direction)) throw new Error(`${label}: invalid model or starting direction.`);
     if (spawnMode!=='fixed' && spawnMode!=='random') throw new Error(`${label}: spawn mode must be fixed or random.`);
     if (!finite(respawnDelay) || respawnDelay<0) throw new Error(`${label}: respawn delay must be nonnegative seconds.`);
     const point={x,y};

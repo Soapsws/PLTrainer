@@ -79,8 +79,12 @@ const sourceStyle = (snake:SimulationState) => snake.activeBoost?.kind!=='snake'
   : snake.activeBoost.id===run?.snakeId ? {width:playerWidth,color:colors.body}
   : targets.find(target=>target.snake.snakeId===snake.activeBoost?.id);
 const playerBelow = room.playerLayer==='below';
-const paintPlayer = (snake:SimulationState) => paintSnake(ctx,snake,t,playerWidth,displayMode,dpr,
-  colors.wallBorder,colors.body,colors.tracer,colors.tracerHead,sourceStyle(snake));
+const paintPlayer = (snake:SimulationState) => {
+  ctx.save();
+  if (snake.freestyleSession && snake.result) ctx.globalAlpha *= .42;
+  paintSnake(ctx,snake,t,playerWidth,displayMode,dpr,colors.wallBorder,colors.body,colors.tracer,colors.tracerHead,sourceStyle(snake));
+  ctx.restore();
+};
 ctx.fillStyle = arenaBackdrop;
 ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
 ctx.save();
@@ -89,8 +93,7 @@ ctx.scale(t.scale,t.scale);
 const editor = Boolean(handlePixelSize);
 paintArena(ctx,room.arena,t,modePixel,editor,colors.wallBorder);
 if (modeFor(room)==='navigation' && room.goal) paintGoal(ctx,room.goal,modePixel,colors.endpoint);
-const playerVisible = run && !(run.freestyleSession && run.result);
-if (playerVisible && playerBelow) paintPlayer(run);
+if (run && playerBelow) paintPlayer(run);
 const joins = displayMode==='xray' ? undefined : snakeCornerJoins(room.obstacles);
 for (const wall of room.obstacles) paintWall(ctx,wall,t,modePixel,editor,wall.id===selected,displayMode,joins?.get(wall.id));
 const pastePreview = appearance?.editor?.pastePreview;
@@ -219,7 +222,7 @@ if (run) {
   for (const {snake,color,width} of targets) {
     if (!snake.result) paintSnake(ctx,snake,t,width,displayMode,dpr,colors.wallBorder,color,color,'#fff0e2',sourceStyle(snake));
   }
-  if (playerVisible && !playerBelow) paintPlayer(run);
+  if (!playerBelow) paintPlayer(run);
 
   paintFoodPull(ctx,run);
   if (traceReview) paintMode(ctx,room,run,modePixel,colors,appearance?.editor);
@@ -280,7 +283,7 @@ function paintSnake(ctx:CanvasRenderingContext2D,run:SimulationState,t:Transform
     const tip = frontOfCenterline(run.head, run.body, 6 * pixel);
     ctx.save();
     ctx.strokeStyle = headColor;
-    ctx.globalAlpha = 0.45;
+    ctx.globalAlpha *= 0.45;
     ctx.lineWidth = 3 * pixel;
     ctx.lineCap = 'round';
     ctx.shadowColor = headColor;

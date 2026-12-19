@@ -42,7 +42,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
     <div className="docs-content" tabIndex={0} aria-label="Trainer guide" role="region">
       <section>
         <h3>Getting started</h3>
-        <p>Select a map to preview it, then choose <strong>Play</strong>. <strong>Pre-Built Maps</strong> includes five maps with practice for all four gamemodes. Scroll to zoom and drag to pan in the map preview, editor, or end-of-run view. In the editor, drag empty space to pan.</p>
+        <p>Select a map to preview it, then choose <strong>Play</strong>. <strong>Pre-Built Maps</strong> includes six maps with practice for all four gamemodes. Scroll to zoom and drag to pan in the map preview, editor, or end-of-run view. In the editor, drag empty space to pan.</p>
       </section>
       <section>
         <h3>Controls</h3>
@@ -64,7 +64,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
       <section>
         <h3>Gamemodes</h3>
         <dl className="docs-modes">
-          <dt>Freestyle</dt><dd>Practice in a continuous arena. Bots keep moving and respawning while you inspect the arena after a crash. Press Enter to respawn when you’re ready, or confirm Maps to end the session.</dd>
+          <dt>Freestyle</dt><dd>Practice in a continuous arena. Bots keep moving and respawning while you inspect the arena after a crash. Your last body remains visible for inspection until you respawn. Press Enter to respawn when you’re ready, or confirm Maps to end the session.</dd>
           <dt>Navigation</dt><dd>Reach the goal to verify the map.</dd>
           <dt>Tracer</dt><dd>Follow the target path in order and enter the end box. Live accuracy grades your progress so far. The final score includes the full target, and difficulty sets how much deviation is allowed. After the run, compare your path with the target.</dd>
           <dt>Survival</dt><dd>Stay alive as long as you can. A hotspot’s warning expands until the zone becomes lethal on head contact.</dd>
@@ -87,6 +87,8 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
         <p>A basic, heuristic-driven bot with survival instincts and rudimentary autonomy. It’s a good target for practicing hunting in different scenarios. It patrols, looks ahead for collisions, and turns away from obstacles and other snakes when it sees an escape.</p>
         <p>Start with <strong>Passive Target Practice</strong> in <strong>Pre-Built Maps</strong>. Three bots patrol among walls and snake segments. Try cutting off their escape routes with your body while avoiding their centerlines.</p>
         <p>Bots follow the same turn limits as players, with zero added latency or jitter. The map’s speed multiplier also applies to bots. They gain speed by rubbing alongside boostable surfaces. Each bot respawns on its own timer, so the run continues even when all bots are down.</p>
+        <h4>Defensive/Looper</h4>
+        <p>Builds a trail from its spawn, follows inside older body lanes, and expands when the return route is clear. Close pressure can force it to abandon the loop and rebuild. Try <strong>Defensive Looper Practice</strong> to hunt a 4,000-point looper across repeated Freestyle respawns.</p>
       </section>
       <section>
         <h3>Map editor</h3>
@@ -98,7 +100,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
           <li>Hold <kbd>Alt</kbd> (<kbd>Option</kbd> on Mac) while dragging a snake segment to snap its endpoint to a matching perpendicular segment. Joined bodies render a square corner.</li>
           <li>Left-click the arena border or empty floor to show its resize arrows. Drag an arrow to move that edge. You can shrink the arena up to the objects and spawn points it contains.</li>
           <li>In Tracer, use <strong>Draw trace</strong> to place cardinal corners or <strong>Play to Create Trace</strong> to record a route. Recording starts after a three-second countdown, and the tail stays at the spawn as the route grows. Finish with <kbd>Space</kbd> and choose <strong>Confirm</strong> to use the route.</li>
-          <li>Choose <strong>Place Bot</strong>, then <strong>Passive Heuristic</strong>. The editor places and selects the bot. Drag the marker to move it or use the rotation handle to set the starting direction. Fixed bots return to their marker when it is clear. Random bots start at the marker and pick a new location and heading after each crash. <strong>Respawn delay</strong> sets the wait after death in seconds.</li>
+          <li>Choose <strong>Place Bot</strong>, then pick a bot type. The editor places and selects the bot. Drag the marker to move it or use the rotation handle to set the starting direction. Fixed bots return to their marker when it is clear. Random bots start at the marker and pick a new location and heading after each crash. <strong>Respawn delay</strong> sets the wait after death in seconds.</li>
           <li>In Survival, a hotspot warns, becomes lethal, then waits out its respawn delay before the next warning. Timing ranges let each duration vary between activations.</li>
           <li><strong>Visual</strong> edits arena elements. <strong>JSON</strong> edits the whole map. Walls and snake segments use 0°, 90°, 180°, or 270°. Choose <strong>Apply JSON to draft</strong> after editing JSON, then <strong>Save map</strong> to keep your changes.</li>
         </ul>

@@ -7,6 +7,8 @@ import smallCanvasFastLine from './prebuilt/small-canvas-fast-line.json' with {t
 import hotspotGrid from './prebuilt/hotspot-grid.json' with {type:'json'};
 import passiveTargetPractice from './prebuilt/passive-target-practice.json' with {type:'json'};
 
+import looperPractice from './prebuilt/defensive-looper-practice.json' with {type:'json'};
+
 const folder = {id:'prebuilt-maps',name:'Pre-Built Maps'};
 
 type MapLayout = Pick<RoomDefinition,'arena'|'spawn'|'obstacles'|'bots'|'hotspots'>;
@@ -41,6 +43,7 @@ export const prebuiltMaps:readonly PrebuiltMap[] = [
     previous:[originalGrid,shortRespawnGrid,staggeredGrid]}},
   {id:'prebuilt:passive-target-practice',definition:targetPractice,layoutUpdate:{id:'obstacle-course',
     previous:[{...layoutFor(targetPractice),obstacles:[],bots:targetPractice.bots!.slice(0,1)}]}},
+  {id:'prebuilt:defensive-looper-practice',definition:validateRoom(looperPractice)},
 ];
 
 export function installPrebuiltMaps(library:MapLibrary, pack=prebuiltMaps):MapLibrary {

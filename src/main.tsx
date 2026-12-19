@@ -6,7 +6,7 @@ import { TrainerDocs } from './TrainerDocs.tsx';
 import { MapDescriptionButton, MapDescriptionDialog } from './MapDescription.tsx';
 import { ScreenCamDialog } from './ScreenCamDialog.tsx';
 import { capturePNG,loadScreenCamSettings,saveScreenCamSettings } from './rendering/screen-cam.ts';
-import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,defaultBotRespawnDelay,maxBots,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type BotDefinition,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
+import{botTypeNames,cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,defaultBotRespawnDelay,maxBots,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type BotDefinition,type BotType,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,beginFreestyleSession,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,requestFreestyleRespawn,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeObstacle, resizeWallEdge, rotationWidget, wallHandleAt, type RotationWidget, type WallEdge } from './rendering/wall-handles.ts';
 import { fitObstacle, obstacleBounds, obstacleContains, obstacleEpsilon, rotateAround } from './domain/obstacles.ts';
@@ -697,16 +697,17 @@ function Editor({stored,colors,displayMode,liveFreestyle,onSave,onCancel,onRecor
   const [copiedItem,setCopiedItem] = useState<MapClipboardItem|null>(null);
   const [componentMenu,setComponentMenu] = useState<ComponentMenu|null>(null);
   const componentMenuRef = useRef<HTMLDivElement>(null);
-  const createObject = (type:BotDefinition['type']|'wall'|'snake-segment') => {
+  const createObject = (type:BotType|'wall'|'snake-segment') => {
+    const bot = type!=='wall' && type!=='snake-segment';
     const id = crypto.randomUUID();
     const {width,height} = draft.arena;
     const botCount = draft.bots?.length ?? 0;
     const shape = type==='snake-segment' ? {width:Math.min(4,width),height:minSnakeThickness}
       : {width:Math.min(2,width),height:Math.min(4,height)};
-    if (type==='passive-heuristic' ? botCount>=maxBots : draft.obstacles.length>=500 || shape.height>height) return;
-    const prototype:MapObject = type==='passive-heuristic'
+    if (bot ? botCount>=maxBots : draft.obstacles.length>=500 || shape.height>height) return;
+    const prototype:MapObject = bot
       ? {kind:'bot',value:{id,type,x:width/2,y:height/2,direction:'right',spawnMode:'fixed',
-        respawnDelay:defaultBotRespawnDelay,startingScore:0}}
+        respawnDelay:defaultBotRespawnDelay,startingScore:type==='defensive-looper' ? 4000 : 0}}
       : {kind:'wall',value:{id,boostable:true,kind:type==='snake-segment' ? type : undefined,...shape,
         x:(width-shape.width)/2,y:(height-shape.height)/2}};
     // Prefer the center and try nearby points before moving toward the edges.
@@ -721,7 +722,7 @@ function Editor({stored,colors,displayMode,liveFreestyle,onSave,onCancel,onRecor
       if (object) {placed=object;break}
     }
     if (!placed || (placed.kind!=='bot' && placed.kind!=='wall')) {
-      setError(type==='passive-heuristic' ? 'No clear spot was found for the bot.' : 'No clear spot was found for the obstacle.');
+      setError(bot ? 'No clear spot was found for the bot.' : 'No clear spot was found for the obstacle.');
       return;
     }
     const object = placed;
@@ -1425,7 +1426,9 @@ function Editor({stored,colors,displayMode,liveFreestyle,onSave,onCancel,onRecor
           <section className="inspector-section" aria-labelledby="bot-settings-title">
             <h3 id="bot-settings-title">Bots</h3>
             {placementPicker==='bot' ? <div className="placement-picker" role="group" aria-label="Bot types">
-              <button type="button" className="placement-option" autoFocus onClick={()=>createObject('passive-heuristic')}>Passive Heuristic</button>
+              {(Object.keys(botTypeNames) as BotType[]).map((type,index)=>
+                <button key={type} type="button" className="placement-option" autoFocus={index===0}
+                  onClick={()=>createObject(type)}>{botTypeNames[type]}</button>)}
               {button('Cancel',()=>setPlacementPicker(null))}
             </div> : <button type="button" className="side-brackets" disabled={(draft.bots?.length ?? 0)>=maxBots}
               onClick={()=>setPlacementPicker('bot')}>Place Bot</button>}
@@ -1439,7 +1442,7 @@ function Editor({stored,colors,displayMode,liveFreestyle,onSave,onCancel,onRecor
               </select>
             </label>}
             {selectedBot && <div className="selected" key={selectedBot.id}>
-              <h4 ref={newObjectHeading} tabIndex={-1}>Passive Heuristic Bot</h4>
+              <h4 ref={newObjectHeading} tabIndex={-1}>{botTypeNames[selectedBot.type]} Bot</h4>
               <fieldset className="inspector-subgroup">
                 <legend>Spawn settings</legend>
                 <div className="field-grid">
@@ -2115,7 +2118,7 @@ return <>
               <dd>{arenaDimensions} world units</dd>
             </div>}
             <div><dt>Starting score</dt><dd>{(chosen.definition.startingScore ?? 0).toLocaleString()} pts</dd></div>
-            {chosen.definition.bots?.length ? <div><dt>Opponents</dt><dd>{chosen.definition.bots.length} passive {chosen.definition.bots.length===1 ? 'target' : 'targets'}</dd></div> : null}
+            {chosen.definition.bots?.length ? <div><dt>Opponents</dt><dd>{chosen.definition.bots.length} {chosen.definition.bots.length===1 ? 'bot' : 'bots'}</dd></div> : null}
             <div><dt>Additional latency</dt><dd>{(chosen.definition.latencyMs ?? 0).toLocaleString()} ms</dd></div>
             {chosenBest && <div><dt>{chosenBest.label}</dt><dd>{chosenBest.value==='—' ? 'No runs yet' : chosenBest.value}</dd></div>}
           </dl>
@@ -2233,7 +2236,7 @@ return <>
         </p>}
         {session && <p className="note" role="status">{session.respawn ?
           respawnCountdown>0 ? `Respawning in ${respawnCountdown}…` : 'Waiting for a clear spawn…'
-          : 'The Freestyle session is still running.'}</p>}
+          : 'The session is still running. Your last body is visible for review.'}</p>}
         <div className="actions compact">
           <button type="button" className="primary" aria-keyshortcuts="Enter" disabled={Boolean(session?.respawn)}
             onClick={respawn}>Respawn <em>(Enter)</em></button>
