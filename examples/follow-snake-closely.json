@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "name": "Follow Snake Closely",
+  "countdown": 0,
+  "startingScore": 0,
+  "latencyMs": 0,
+  "speedMultiplier": 1,
+  "arena": {
+    "width": 40,
+    "height": 28
+  },
+  "spawn": {
+    "x": 5,
+    "y": 14,
+    "direction": "right"
+  },
+  "obstacles": [
+    {
+      "id": "follow-segment-1",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 5.0,
+      "y": 14.005,
+      "width": 0.670744022152,
+      "height": 0.16
+    },
+    {
+      "id": "follow-segment-2",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 4.921495797084,
+      "y": 14.674248225068,
+      "width": 1.338496450136,
+      "height": 0.16,
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-3",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 5.510744022152,
+      "y": 15.343496450136,
+      "width": 0.717745854468,
+      "height": 0.16
+    },
+    {
+      "id": "follow-segment-4",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 5.605176200086,
+      "y": 15.88681012667,
+      "width": 1.086627353067,
+      "height": 0.16,
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-5",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 6.068489876619,
+      "y": 16.430123803203,
+      "width": 0.553418891702,
+      "height": 0.16
+    },
+    {
+      "id": "follow-segment-6",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 6.070744354191,
+      "y": 16.901288217334,
+      "width": 0.94232882826,
+      "height": 0.16,
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-7",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 6.461908768321,
+      "y": 17.372452631464,
+      "width": 1.407040236034,
+      "height": 0.16
+    },
+    {
+      "id": "follow-segment-8",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 7.667755912821,
+      "y": 17.251259539929,
+      "width": 0.242386183068,
+      "height": 0.16,
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-9",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 7.708949004355,
+      "y": 17.130066448395,
+      "width": 0.472268713345,
+      "height": 0.16
+    },
+    {
+      "id": "follow-segment-10",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 7.67477571454,
+      "y": 17.556508451555,
+      "width": 0.852884006319,
+      "height": 0.16,
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-11",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 7.848874941958,
+      "y": 17.982950454714,
+      "width": 0.332342775742,
+      "height": 0.16
+    },
+    {
+      "id": "follow-segment-12",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 7.610771506005,
+      "y": 18.301053890667,
+      "width": 0.636206871905,
+      "height": 0.16,
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-13",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 7.848874941958,
+      "y": 18.619157326619,
+      "width": 1.751226872656,
+      "height": 0.16
+    },
+    {
+      "id": "follow-segment-14",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 9.28909227767,
+      "y": 18.388147789675,
+      "width": 0.462019073889,
+      "height": 0.16,
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-15",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 9.440101814614,
+      "y": 18.157138252731,
+      "width": 0.684461604197,
+      "height": 0.16
+    },
+    {
+      "id": "follow-segment-16",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 9.578003027952,
+      "y": 17.690577861872,
+      "width": 0.933120781718,
+      "height": 0.16,
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-17",
+      "boostable": true,
+      "kind": "snake-segment",
+      "x": 9.964563418811,
+      "y": 17.224017471013,
+      "width": 0.180031481341,
+      "height": 0.16
+    }
+  ],
+  "goal": null,
+  "mode": "tracer",
+  "traceDifficulty": "medium",
+  "trace": [
+    {
+      "x": 5,
+      "y": 14
+    },
+    {
+      "x": 5.67574402215176,
+      "y": 14
+    },
+    {
+      "x": 5.67574402215176,
+      "y": 15.33849645013616
+    },
+    {
+      "x": 6.233489876619442,
+      "y": 15.33849645013616
+    },
+    {
+      "x": 6.233489876619442,
+      "y": 16.42512380320348
+    },
+    {
+      "x": 6.626908768321494,
+      "y": 16.42512380320348
+    },
+    {
+      "x": 6.626908768321494,
+      "y": 17.36745263146352
+    },
+    {
+      "x": 7.703949004355127,
+      "y": 17.36745263146352
+    },
+    {
+      "x": 7.703949004355127,
+      "y": 17.125066448395266
+    },
+    {
+      "x": 8.186217717699913,
+      "y": 17.125066448395266
+    },
+    {
+      "x": 8.186217717699913,
+      "y": 18.147950454714298
+    },
+    {
+      "x": 8.013874941957965,
+      "y": 18.147950454714298
+    },
+    {
+      "x": 8.013874941957965,
+      "y": 18.614157326619484
+    },
+    {
+      "x": 9.435101814613992,
+      "y": 18.614157326619484
+    },
+    {
+      "x": 9.435101814613992,
+      "y": 18.152138252730964
+    },
+    {
+      "x": 9.959563418811037,
+      "y": 18.152138252730964
+    },
+    {
+      "x": 9.959563418811037,
+      "y": 17.219017471013373
+    },
+    {
+      "x": 10.144594900152363,
+      "y": 17.219017471013373
+    }
+  ]
+}

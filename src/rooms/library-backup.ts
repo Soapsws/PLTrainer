@@ -1,10 +1,10 @@
 import { modeFor, readSavedRoomDefinition, type Point, type StoredRoom } from '../domain/model.ts';
 import { readColorOverrides, type Colors } from '../rendering/colors.ts';
-import { readFolders, readInstalledPrebuiltMaps, type MapLibrary } from './folders.ts';
+import { groupFolders, readFolders, readInstalledPrebuiltMaps, type MapFolder, type MapLibrary } from './folders.ts';
 import { readPersonalBest } from './personal-best.ts';
 
 const format = 'pltrainer-library';
-const version = 2;
+const version = 3;
 
 export function exportLibrary({rooms,folders,installedPrebuiltMaps}: MapLibrary, baseColors: Colors): string {
   const maps = rooms.map(map => ({
@@ -62,7 +62,7 @@ export function readLibraryBackup(text: string): MapLibrary {
     throw new Error('The backup file is not valid JSON.');
   }
   if (!backup || typeof backup !== 'object' || !('format' in backup) ||
-      backup.format !== format || !('version' in backup) || (backup.version !== 1 && backup.version !== version) ||
+      backup.format !== format || !('version' in backup) || (backup.version !== 1 && backup.version !== 2 && backup.version !== version) ||
       !('maps' in backup) || !Array.isArray(backup.maps)) {
     throw new Error('Choose a supported PLTrainer library backup.');
   }
@@ -75,7 +75,7 @@ export function readLibraryBackup(text: string): MapLibrary {
       const map = readMap(value);
       if (ids.has(map.id)) throw new Error('Duplicate map ID.');
       ids.add(map.id);
-      if (backup.version === version && 'folderId' in (value as StoredRoom)) {
+      if (backup.version !== 1 && 'folderId' in (value as StoredRoom)) {
         const {folderId} = value as StoredRoom;
         if (!folderId || !folderIds.has(folderId)) throw new Error('Unknown folder.');
         map.folderId = folderId;
@@ -90,24 +90,29 @@ export function readLibraryBackup(text: string): MapLibrary {
 }
 
 export function mergeLibraries(current:MapLibrary, incoming:MapLibrary):MapLibrary {
-  const folders = [...current.folders];
+  const currentFolders = new Map(current.folders.map(folder=>[folder.id,folder]));
   const reservedFolderIds = new Set([...current.folders,...incoming.folders].map(folder=>folder.id));
-  const folderIds = new Map<string,string>();
-  for (const folder of incoming.folders) {
-    const existing = current.folders.find(item=>item.id===folder.id);
-    if (!existing) folders.push(folder);
-    if (existing && existing.name!==folder.name) {
-      const id = unusedId(reservedFolderIds);
-      folderIds.set(folder.id,id);
-      folders.push({...folder,id});
-    }
+  const resolvedFolders = new Map<string,MapFolder>();
+  const byParent = groupFolders(incoming.folders);
+  const pending = [...(byParent.get(undefined) ?? [])];
+  // Resolve parents before children so a renamed or moved folder can retain its
+  // imported subtree even when the backup lists its children first.
+  for (const folder of pending) {
+    const parentId = folder.parentId && resolvedFolders.get(folder.parentId)!.id;
+    const existing = currentFolders.get(folder.id);
+    const id = existing && (existing.name!==folder.name || existing.parentId!==parentId)
+      ? unusedId(reservedFolderIds) : folder.id;
+    resolvedFolders.set(folder.id,{id,name:folder.name,...(parentId && {parentId})});
+    for (const child of byParent.get(folder.id) ?? []) pending.push(child);
   }
+  const folders = [...current.folders,...incoming.folders.map(folder=>resolvedFolders.get(folder.id)!)
+    .filter(folder=>!currentFolders.has(folder.id))];
 
   const ids = new Set([...current.rooms,...incoming.rooms].map(map=>map.id));
   const existing = new Set(current.rooms.map(map=>map.id));
   const added = incoming.rooms.map(map=>{
     const id = existing.has(map.id) ? unusedId(ids) : map.id;
-    const folderId = map.folderId && folderIds.get(map.folderId);
+    const folderId = map.folderId && resolvedFolders.get(map.folderId)?.id;
     return {...map,id,...(folderId ? {folderId} : {})};
   });
   const installedPrebuiltMaps = [...new Set([...(current.installedPrebuiltMaps ?? []),...(incoming.installedPrebuiltMaps ?? [])])];

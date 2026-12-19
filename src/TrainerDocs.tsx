@@ -90,7 +90,8 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
       </section>
       <section>
         <h3>Maps and backups</h3>
-        <p>Star maps to pin them above unstarred maps in the same list. Use <strong>Move</strong> to organize maps into folders. Share an individual map with <strong>JSON</strong> and bring it in with <strong>Import map</strong>.</p>
+        <p>Star maps to pin them above unstarred maps in the same list. Use <strong>Move</strong> to place a map in a folder. Use <strong>New subfolder</strong> inside a folder, or change its parent in <strong>Folder settings</strong>. Removing a folder moves its maps and subfolders up one level.</p>
+        <p>Share an individual map with <strong>JSON</strong> and bring it in with <strong>Import map</strong>.</p>
         <p>Your library is saved in this browser. <strong>Export library</strong> backs up maps, folders, personal bests, stars, and colors. Use <strong>Import library</strong> to restore or move the backup to another browser.</p>
       </section>
       <section>

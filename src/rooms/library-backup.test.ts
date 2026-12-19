@@ -79,8 +79,33 @@ test('folder backups restore membership and empty folders alongside existing fol
   assert.equal(merged.rooms[0].folderId,merged.folders[1].id);
 
   const legacy = JSON.parse(exportLibrary({rooms:[map],folders:[folder]},defaultColors));
+  legacy.version = 2;
+  assert.equal(readLibraryBackup(JSON.stringify(legacy)).rooms[0].folderId,folder.id);
   legacy.version = 1;
   delete legacy.folders;
   delete legacy.maps[0].folderId;
   assert.equal(readLibraryBackup(JSON.stringify(legacy)).rooms[0].folderId,undefined);
+});
+
+test('nested backups remap descendants and maps when their ancestor conflicts', () => {
+  const parent = {id:'practice',name:'Practice'};
+  const child = {id:'routes',name:'Routes',parentId:parent.id};
+  const leaf = {id:'short',name:'Short',parentId:child.id};
+  const map = {...sampleMap({mode:'tracer',accuracy:99}),folderId:leaf.id};
+  const current = {rooms:[],folders:[{...parent,name:'My practice'},child]};
+  const backup = readLibraryBackup(exportLibrary({rooms:[map],folders:[leaf,child,parent]},defaultColors));
+  const merged = mergeLibraries(current,backup);
+  const [, , importedLeaf, importedChild, importedParent] = merged.folders;
+  assert.notEqual(importedParent.id,parent.id);
+  assert.notEqual(importedChild.id,child.id);
+  assert.equal(importedChild.parentId,importedParent.id);
+  assert.equal(importedLeaf.parentId,importedChild.id);
+  assert.equal(merged.rooms[0].folderId,importedLeaf.id);
+});
+
+test('nested backups reject missing parents and cycles', () => {
+  const a = {id:'a',name:'A',parentId:'b'};
+  const b = {id:'b',name:'B',parentId:'a'};
+  assert.throws(()=>readLibraryBackup(exportLibrary({rooms:[],folders:[a]},defaultColors)), /Unknown parent folder/);
+  assert.throws(()=>readLibraryBackup(exportLibrary({rooms:[],folders:[a,b]},defaultColors)), /Circular folder nesting/);
 });

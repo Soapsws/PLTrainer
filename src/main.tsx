@@ -20,7 +20,7 @@ import type {EditorOverlay} from './rendering/modes.ts';
 import {liveTraceAccuracy,traceAccuracy,traceScoringVersion} from './simulation/trace-scoring.ts';
 import {bestAfterRun,sameCourse} from './rooms/personal-best.ts';
 import {exportLibrary,mergeLibraries,readLibraryBackup} from './rooms/library-backup.ts';
-import {maxFolderNameLength,removeFolder,type MapFolder,type MapLibrary} from './rooms/folders.ts';
+import {groupFolders,maxFolderNameLength,removeFolder,type MapFolder,type MapLibrary} from './rooms/folders.ts';
 import {installPrebuiltMaps} from './rooms/prebuilt.ts';
 import {formatArenaDimensions} from './physics/world-units.ts';
 import { defaultTraceDifficulty, traceDifficulties, type TraceDifficulty } from './domain/model.ts';
@@ -226,28 +226,39 @@ function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawR
       onMapClick(point,worldPerPixel,client,true);
     })}/>;
 }
-type FolderAction = {kind:'new'} | {kind:'edit'; folder:MapFolder} | {kind:'move'; map:StoredRoom};
+type FolderAction = {kind:'new'; parentId?:string} | {kind:'edit'; folder:MapFolder} | {kind:'move'; map:StoredRoom};
 
 function FolderDialog({action,folders,onClose,onSave,onRemove}:{
   action:FolderAction;
   folders:MapFolder[];
   onClose:()=>void;
-  onSave:(value:string)=>boolean;
+  onSave:(value:string,parentId?:string)=>boolean;
   onRemove?:()=>boolean;
 }){
   const dialog = useRef<HTMLDialogElement>(null);
-  const [value,setValue] = useState(action.kind==='move' ? action.map.folderId ?? '' :
-    action.kind==='edit' ? action.folder.name : '');
+  const [name,setName] = useState(action.kind==='edit' ? action.folder.name : '');
+  const [parentId,setParentId] = useState((action.kind==='move' ? action.map.folderId :
+    action.kind==='edit' ? action.folder.parentId : action.parentId) ?? '');
   const [error,setError] = useState('');
   const [removing,setRemoving] = useState(false);
   useEffect(()=>{dialog.current?.showModal()},[]);
 
   const moving = action.kind==='move';
+  const byParent = groupFolders(folders);
+  const excluded = action.kind==='edit' ? action.folder.id : undefined;
+  function folderOptions(parent:string|undefined, prefix=''):React.ReactNode[] {
+    return (byParent.get(parent) ?? []).flatMap(folder=>{
+      if (folder.id===excluded) return [];
+      const path = prefix ? `${prefix} › ${folder.name}` : folder.name;
+      return [<option key={folder.id} value={folder.id}>{path}</option>,...folderOptions(folder.id,path)];
+    });
+  }
   const title = moving ? `Move ${action.map.definition.name}` :
-    action.kind==='new' ? 'New folder' : removing ? 'Remove folder?' : 'Folder settings';
+    action.kind==='new' ? (action.parentId ? 'New subfolder' : 'New folder') :
+    removing ? 'Remove folder?' : 'Folder settings';
   function submit(event:React.FormEvent) {
     event.preventDefault();
-    const saved = removing ? onRemove?.() : onSave(value.trim());
+    const saved = removing ? onRemove?.() : onSave(name.trim(),parentId || undefined);
     if (saved) onClose();
     else setError('Browser storage is unavailable or full. The library was left unchanged.');
   }
@@ -256,18 +267,21 @@ function FolderDialog({action,folders,onClose,onSave,onRemove}:{
     onCancel={event=>{event.preventDefault();onClose()}}>
     <form onSubmit={submit}>
       <h2 id="folder-dialog-title">{title}</h2>
-      {removing ? <p>Maps in this folder will move back to the main list.</p> : moving ?
-        <label>Folder<select autoFocus value={value} onChange={event=>setValue(event.currentTarget.value)}>
-          <option value="">No folder</option>
-          {folders.map(folder=><option key={folder.id} value={folder.id}>{folder.name}</option>)}
-        </select></label> :
-        <label>Folder name<input autoFocus required maxLength={maxFolderNameLength} value={value}
-          onChange={event=>setValue(event.currentTarget.value)}/></label>}
+      {removing ? <p>Maps and subfolders will move up one level.</p> : <>
+        {!moving && <label>Folder name<input autoFocus required maxLength={maxFolderNameLength} value={name}
+          onChange={event=>setName(event.currentTarget.value)}/></label>}
+        <label>{moving ? 'Folder' : 'Parent folder'}
+          <select autoFocus={moving} value={parentId} onChange={event=>setParentId(event.currentTarget.value)}>
+            <option value="">Main list</option>
+            {folderOptions(undefined)}
+          </select>
+        </label>
+      </>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         {onRemove && !removing && button('Remove folder',()=>{setRemoving(true);setError('')},'quiet')}
         {button('Cancel',onClose)}
-        <button type="submit" disabled={!moving && !removing && !value.trim()}
+        <button type="submit" disabled={!moving && !removing && !name.trim()}
           className={removing ? 'danger' : 'primary'}>
           {removing ? 'Remove folder' : moving ? 'Move map' : action.kind==='new' ? 'Create folder' : 'Save folder'}
         </button>
@@ -1680,6 +1694,28 @@ const renderMap = (map:StoredRoom) => {
     </div>
   </li>;
 };
+const foldersByParent = groupFolders(folders);
+const mapsByFolder = new Map<string|undefined,StoredRoom[]>();
+for (const map of orderedMaps) {
+  const siblings = mapsByFolder.get(map.folderId);
+  if (siblings) siblings.push(map);
+  else mapsByFolder.set(map.folderId,[map]);
+}
+const renderLibraryLevel = (parentId?:string):React.ReactNode => <>
+  {mapsByFolder.get(parentId)?.map(renderMap)}
+  {foldersByParent.get(parentId)?.map(folder=><li className="map-folder" key={folder.id}>
+    <details open>
+      <summary>{folder.name}</summary>
+      <div className="folder-contents">
+        <div className="actions compact">
+          {button('Folder settings',()=>setFolderDialog({kind:'edit',folder}))}
+          {button('New subfolder',()=>setFolderDialog({kind:'new',parentId:folder.id}))}
+        </div>
+        <ul>{renderLibraryLevel(folder.id)}</ul>
+      </div>
+    </details>
+  </li>)}
+</>;
 return <>
   {screen==='home' && <div className="screen home">
     <aside className="library" aria-label="Map library">
@@ -1702,20 +1738,7 @@ return <>
         </div>
       </header>
       <ul className="room-list">
-        {orderedMaps.filter(map=>!map.folderId).map(renderMap)}
-        {folders.map(folder=><li className="map-folder" key={folder.id}>
-          <details open>
-            <summary>{folder.name}</summary>
-            <div className="folder-contents">
-              <div className="actions compact">
-                {button('Folder settings',()=>setFolderDialog({kind:'edit',folder}))}
-              </div>
-              <ul>
-                {orderedMaps.filter(map=>map.folderId===folder.id).map(renderMap)}
-              </ul>
-            </div>
-          </details>
-        </li>)}
+        {renderLibraryLevel()}
       </ul>
       <div className="actions compact library-backup" role="group" aria-label="Library backup">
         {button('Export library',()=>setModal('library-export'),'side-brackets')}
@@ -1752,14 +1775,14 @@ return <>
     }}/>}
   {folderDialog && <FolderDialog action={folderDialog} folders={folders}
     onClose={()=>setFolderDialog(null)}
-    onSave={value=>{
+    onSave={(name,parentId)=>{
       if (folderDialog.kind==='move') {
-        return update({...folderDialog.map,folderId:value || undefined});
+        return update({...folderDialog.map,folderId:parentId});
       }
       if (folderDialog.kind==='new') {
-        return save(rooms,[...folders,{id:crypto.randomUUID(),name:value}]);
+        return save(rooms,[...folders,{id:crypto.randomUUID(),name,parentId}]);
       }
-      return save(rooms,folders.map(folder=>folder.id===folderDialog.folder.id ? {...folder,name:value} : folder));
+      return save(rooms,folders.map(folder=>folder.id===folderDialog.folder.id ? {...folder,name,parentId} : folder));
     }}
     onRemove={folderDialog.kind==='edit' ? ()=>{
       const next = removeFolder(library,folderDialog.folder.id);

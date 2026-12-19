@@ -134,7 +134,7 @@ test('legacy libraries drop old profile choices and retain only comparable recor
   }
 });
 
-test('folder membership and empty folders persist in browser storage', () => {
+test('folder hierarchy persists and removing a folder promotes its contents', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   let saved:string|null = null;
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
@@ -142,15 +142,17 @@ test('folder membership and empty folders persist in browser storage', () => {
     setItem:(_key:string,value:string)=>{saved=value},
   }});
   try {
-    const folder = {id:'practice',name:'Practice'};
-    saveLibrary({rooms:[{...makeStored(),folderId:folder.id}],folders:[folder,{id:'empty',name:'Empty'}]});
+    const root = {id:'practice',name:'Practice'};
+    const folder = {id:'routes',name:'Routes',parentId:root.id};
+    const empty = {id:'empty',name:'Empty',parentId:folder.id};
+    saveLibrary({rooms:[{...makeStored(),folderId:folder.id}],folders:[root,folder,empty]});
     const loaded = loadLibrary();
     assert.equal(loaded.rooms[0].folderId,folder.id);
-    assert.equal(loaded.folders.length,2);
+    assert.deepEqual(loaded.folders,[root,folder,empty]);
     const remaining = removeFolder(loaded,folder.id);
     saveLibrary(remaining);
-    assert.equal(loadLibrary().rooms[0].folderId,undefined);
-    assert.deepEqual(loadLibrary().folders,[{id:'empty',name:'Empty'}]);
+    assert.equal(loadLibrary().rooms[0].folderId,root.id);
+    assert.deepEqual(loadLibrary().folders,[root,{...empty,parentId:root.id}]);
   } finally {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
     else delete (globalThis as Partial<typeof globalThis>).localStorage;
