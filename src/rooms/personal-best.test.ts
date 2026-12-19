@@ -29,7 +29,7 @@ test('each mode records its own result and keeps the better attempt',()=>{
   assert.deepEqual(readPersonalBest(legacyBest,'tracer'),legacyBest);
   const crashBest = bestAfterRun(legacyBest,crash);
   assert.equal(crashBest?.mode,'tracer');
-  assert.equal(crashBest.scoringVersion,traceScoringVersion);
+  assert.equal(crashBest.scoringVersion,traceScoringVersion());
   assert.ok(crashBest.accuracy<legacyBest.accuracy);
   assert.deepEqual(readPersonalBest(crashBest,'tracer'),crashBest);
   assert.equal(bestAfterRun(traceBest,crash),traceBest);
@@ -63,6 +63,18 @@ test('changing Tracer difficulty defines a new course for personal bests',()=>{
   const legacy = {...room,mode:'tracer' as const,trace:[{x:5,y:14},{x:8,y:14}]};
   assert.ok(sameCourse(legacy,validateRoom(legacy)));
   assert.equal(sameCourse(legacy,validateRoom({...legacy,traceDifficulty:'hard'})),false);
+});
+
+test('the Medium retune only changes record comparisons for Medium',()=>{
+  const best = {mode:'tracer',accuracy:99,scoringVersion:7} as const;
+  const map = {...room,mode:'tracer' as const,trace:[{x:5,y:14},{x:8,y:14},{x:8,y:16}]};
+  const medium = createRun(map);
+  const hard = createRun({...map,traceDifficulty:'hard'});
+  advanceTo(medium,30);
+  advanceTo(hard,30);
+  const updated = bestAfterRun(best,medium);
+  assert.equal(updated?.mode==='tracer' && updated.scoringVersion,8);
+  assert.equal(bestAfterRun(best,hard),best);
 });
 
 test('object colors and player layer preserve personal bests',()=>{

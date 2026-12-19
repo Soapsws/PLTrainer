@@ -27,9 +27,10 @@ export function bestAfterRun(current: PersonalBest|undefined, run: SimulationSta
     case 'tracer': {
       if (!run.trace) return current;
       const accuracy = Math.min(100,traceAccuracy(run.trace));
-      if (current?.mode === 'tracer' && current.scoringVersion === traceScoringVersion &&
+      const scoringVersion = traceScoringVersion(run.room.traceDifficulty);
+      if (current?.mode === 'tracer' && current.scoringVersion === scoringVersion &&
         accuracy <= current.accuracy) return current;
-      return {mode:'tracer',accuracy,scoringVersion:traceScoringVersion};
+      return {mode:'tracer',accuracy,scoringVersion};
     }
     case 'navigation':
       return run.result.kind === 'completed' && current?.mode !== 'navigation' ? {mode:'navigation'} : current;
