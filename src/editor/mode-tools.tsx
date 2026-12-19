@@ -226,7 +226,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
     </>}
   </> : null;
 
-  return {pointer,overlay,controls,selectHotspot:setHotspotId,removeHotspot,
+  return {pointer,overlay,controls,hotspotId,active:tool!==null,selectHotspot:setHotspotId,removeHotspot,
     removeDrawingVertex:()=>tool==='draw' && removeLastVertex(),reset:()=>{
     chooseTool(null);
     setHotspotId('');

@@ -94,6 +94,28 @@ if (editor && pastePreview) {
 }
 const traceReview = run?.result && run.trace;
 if (!traceReview) paintMode(ctx,room,run,modePixel,colors,appearance?.editor);
+if (appearance?.editor?.groupOutlines?.length || appearance?.editor?.selectionBox) {
+  const {groupOutlines,selectionBox} = appearance.editor;
+  ctx.save();
+  ctx.lineWidth = 2*modePixel;
+  ctx.strokeStyle = '#fff6a5';
+  for (const [first,...corners] of groupOutlines ?? []) {
+    ctx.beginPath();
+    ctx.moveTo(first.x,first.y);
+    for (const corner of corners) ctx.lineTo(corner.x,corner.y);
+    ctx.closePath();
+    ctx.stroke();
+  }
+  if (selectionBox) {
+    const {x,y,width,height} = selectionBox;
+    ctx.fillStyle = '#92b7ff33';
+    ctx.strokeStyle = '#92b7ff';
+    ctx.setLineDash([5*modePixel,4*modePixel]);
+    ctx.fillRect(x,y,width,height);
+    ctx.strokeRect(x,y,width,height);
+  }
+  ctx.restore();
+}
 const selectedWall = handlePixelSize && room.obstacles.find(wall => wall.id === selected);
 const goal = handlePixelSize && roomGoal(room);
 if (handlePixelSize) {

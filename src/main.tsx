@@ -11,6 +11,8 @@ import { fitObstacle, obstacleContains, rectCenter } from './domain/obstacles.ts
 import { minSnakeThickness, maxSnakeThickness } from './physics/snake-size.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
+import { SelectionInspector } from './editor/SelectionInspector.tsx';
+import { editObjectField,mapObjects,objectKey,objectOutline,objectsClearSpawn,objectsInBox,placeObjects,removeObjects,selectionBounds,selectionRect,translateObjects,updateObjects,type MapObject,type ObjectField } from './editor/object-selection.ts';
 import {recordDraft,startHistory,undoDraft} from './editor/history.ts';
 import {moveTraceStart,pointInArena} from './editor/trace-path.ts';
 import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,type WallCopy} from './editor/map-clipboard.ts';
@@ -35,10 +37,11 @@ const displayModeLabels: Record<SnakeDisplayMode,string> = {
 const nextDisplayMode = (mode:SnakeDisplayMode):SnakeDisplayMode =>
   mode === 'snake' ? 'both' : mode === 'both' ? 'xray' : 'snake';
 
-function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef,allowNavigation=false,displayMode='snake',colors=defaultColors,editorOverlay}:{
+function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawRef,resetViewRef,allowNavigation=false,displayMode='snake',colors=defaultColors,editorOverlay}:{
   room:RoomDefinition;run?:SimulationState|null;selected?:string|null;
-  onPointer?:(p:Point,kind:'down'|'move'|'up',worldPerPixel:number)=>string|void;
-  onMapClick?:(point:Point,worldPerPixel:number,client:Point)=>void;
+  onPointer?:(p:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean)=>string|void;
+  onMapClick?:(point:Point,worldPerPixel:number,client:Point,secondary:boolean)=>void;
+  onSelectionBox?:(box:Rect|null,commit:boolean)=>void;
   drawRef?:React.RefObject<(()=>void)|null>;
   resetViewRef?:React.RefObject<(()=>void)|null>;
   allowNavigation?:boolean;
@@ -53,6 +56,7 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
   const navigable = navigationEnabled && (!run || Boolean(run.result));
   const view = useRef({zoom:1,x:0,y:0});
   const pointerDrag = useRef<{id:number; start:Point; moved:boolean; menu:boolean; pan?:Point}|null>(null);
+  const boxDrag = useRef<{id:number;client:Point;start:Point}|null>(null);
   const appearanceRef = useRef({displayMode,colors,editor:editorOverlay});
   const redrawRef = useRef<(()=>void)|null>(null);
   useEffect(()=>{
@@ -104,7 +108,7 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
     const wheel = (event: WheelEvent) => {
       if (run && !run.result) return;
       event.preventDefault();
-      if (!event.deltaY || pointerDrag.current) return;
+      if (!event.deltaY || pointerDrag.current || boxDrag.current) return;
       const box = c.getBoundingClientRect();
       const dpr = devicePixelRatio || 1;
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? box.height : 1);
@@ -154,12 +158,31 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
     if ((!onPointer && !navigable) || !event.isPrimary) return;
     const canvas = event.currentTarget;
     const drag = pointerDrag.current;
+    const client = {x:event.clientX,y:event.clientY};
+    if (kind==='down' && event.button===2 && onSelectionBox && !drag && !boxDrag.current) {
+      boxDrag.current = {id:event.pointerId,client,start:mapPoint(canvas,client).point};
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+    const box = boxDrag.current;
+    if (box) {
+      if (box.id!==event.pointerId || kind==='down') return;
+      const {point,worldPerPixel} = mapPoint(canvas,client);
+      const moved = Math.hypot(client.x-box.client.x,client.y-box.client.y)>=4;
+      if (kind==='move') onSelectionBox?.(moved ? selectionRect(box.start,point) : null,false);
+      else if (kind==='cancel' || event.button===2) {
+        boxDrag.current = null;
+        const commit = kind==='up' && moved;
+        onSelectionBox?.(commit ? selectionRect(box.start,point) : null,commit);
+        if (kind==='up' && !moved) onMapClick?.(point,worldPerPixel,client,true);
+      }
+      return;
+    }
     if (kind === 'down') {
       if (event.button !== 0 || drag) return;
     } else if (drag && drag.id !== event.pointerId) return;
     else if ((kind==='up' || kind==='cancel') && !drag) return;
 
-    const client = {x:event.clientX,y:event.clientY};
     const dx = drag ? client.x-drag.start.x : 0, dy = drag ? client.y-drag.start.y : 0;
     if (kind==='move' && drag) {
       if (drag.menu && !drag.moved && Math.hypot(dx,dy)<4) return;
@@ -173,19 +196,19 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
     }
 
     const {point,worldPerPixel} = mapPoint(canvas,client);
-    const cursor = drag?.pan ? undefined : onPointer?.(point,kind==='cancel' ? 'up' : kind,worldPerPixel);
+    const cursor = drag?.pan ? undefined : onPointer?.(point,kind==='cancel' ? 'up' : kind,worldPerPixel,event.shiftKey);
 
     if (kind === 'down') {
       const pan = navigable && (!onPointer || cursor === 'grab')
         ? {x:view.current.x,y:view.current.y}
         : undefined;
-      pointerDrag.current = {id:event.pointerId,start:client,pan,moved:false,menu:Boolean(onMapClick && cursor!=='crosshair')};
+      pointerDrag.current = {id:event.pointerId,start:client,pan,moved:false,menu:Boolean(onMapClick && !event.shiftKey && cursor!=='crosshair')};
       canvas.setPointerCapture(event.pointerId);
       canvas.style.cursor = pan ? 'grabbing' : cursor ?? '';
     } else {
       if (kind==='up' || kind==='cancel') pointerDrag.current = null;
       if (kind==='up' && drag?.menu && !drag.moved && Math.hypot(dx,dy)<4) {
-        onMapClick?.(mapPoint(canvas,drag.start).point,worldPerPixel,client);
+        onMapClick?.(mapPoint(canvas,drag.start).point,worldPerPixel,client,false);
       }
       canvas.style.cursor = cursor ?? (navigable ? 'grab' : '');
     }
@@ -196,10 +219,10 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
     onLostPointerCapture={e=>pointer(e,'cancel')}
     onContextMenu={onMapClick && (event=>{
       event.preventDefault();
-      if (pointerDrag.current) return;
+      if (onSelectionBox || pointerDrag.current) return;
       const client = {x:event.clientX,y:event.clientY};
       const {point,worldPerPixel} = mapPoint(event.currentTarget,client);
-      onMapClick(point,worldPerPixel,client);
+      onMapClick(point,worldPerPixel,client,true);
     })}/>;
 }
 type FolderAction = {kind:'new'} | {kind:'edit'; folder:MapFolder} | {kind:'move'; map:StoredRoom};
@@ -485,6 +508,7 @@ function MapDialog({map,kind,onClose,onDelete,onDownload}:{
 }
 
 type EditorDrag =
+  | {kind:'group-move'; start:Point; original:MapObject[]}
   | {kind:'wall-edge'; edge:WallEdge; start:Point; original:Obstacle}
   | {kind:'wall-move'|'wall-corner'|'wall-rotate'; start:Point; original:Obstacle}
   | {kind:'goal-move'; start:Point; original:Rect}
@@ -534,9 +558,9 @@ function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
 }
 
 type StartTraceRecording = (draft:RoomDefinition, apply:(points:Point[])=>void)=>void;
-type MapClipboardItem = {kind:'wall';data:WallCopy} | {kind:'hotspot';data:HotspotCopy};
+type MapClipboardItem = {kind:'wall';data:WallCopy} | {kind:'hotspot';data:HotspotCopy} | {kind:'group';data:MapObject[]};
 const componentName = (item:MapClipboardItem) => item.kind==='wall' && item.data.kind==='snake-segment'
-  ? 'snake segment' : item.kind;
+  ? 'snake segment' : item.kind==='group' ? item.data.length===1 ? 'goal' : 'selection' : item.kind;
 type ComponentMenu = {client:Point} & ({kind:'copy';item:MapClipboardItem} | {kind:'paste';point:Point});
 
 function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
@@ -547,6 +571,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const {draft,json:draftJSON} = history.present;
   const [sel,setSel] = useState<string|null>(null);
   const [goalSelected,setGoalSelected] = useState(false);
+  const [groupKeys,setGroupKeys] = useState<string[]>([]);
+  const [marquee,setMarquee] = useState<Rect|null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const [mode,setMode] = useState<'visual'|'json'>('visual');
   const [jsonOverride,setJson] = useState<string|null>(null);
@@ -576,6 +602,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       if (wall) room.obstacles.push(wall);
     });
     setComponentMenu(null);
+    setGroupKeys([]);
     tools.selectHotspot('');
     setSel(id);
     setGoalSelected(false);
@@ -596,19 +623,50 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const traceStart = tracePoints?.[0];
   const spawn = traceStart ?? draft.spawn;
   const goal = roomGoal(draft);
+  const objects = mapObjects(draft);
+  const groupObjects = objects.filter(object=>groupKeys.includes(objectKey(object)));
+  const selection = groupKeys.length ? groupObjects : objects.filter(object=>object.kind==='wall' ? object.value.id===sel
+    : object.kind==='hotspot' ? object.value.id===tools.hotspotId : goalSelected);
+  const selectObjects = (next:MapObject[]) => {
+    const single = next.length===1 ? next[0] : undefined;
+    tools.reset();
+    setGroupKeys(next.length>1 ? next.map(objectKey) : []);
+    setSel(single?.kind==='wall' ? single.value.id : null);
+    tools.selectHotspot(single?.kind==='hotspot' ? single.value.id : '');
+    setGoalSelected(single?.kind==='goal');
+  };
   const [copiedItem,setCopiedItem] = useState<MapClipboardItem|null>(null);
   const [componentMenu,setComponentMenu] = useState<ComponentMenu|null>(null);
   const componentMenuRef = useRef<HTMLDivElement>(null);
   const pastePoint = componentMenu?.kind==='paste' ? componentMenu.point : null;
   const wallPlacement = pastePoint && copiedItem?.kind==='wall' ? wallPasteAt(draft,copiedItem.data,pastePoint) : null;
   const hotspotPlacement = pastePoint && copiedItem?.kind==='hotspot' ? hotspotPasteAt(draft,copiedItem.data,pastePoint) : null;
-  const pastePreview = hotspotPlacement ? hotspotBounds(hotspotPlacement) : wallPlacement;
+  const groupPlacement = pastePoint && copiedItem?.kind==='group' ? placeObjects(draft,copiedItem.data,pastePoint) : null;
+  const pastePreview = hotspotPlacement ? hotspotBounds(hotspotPlacement) : groupPlacement ? selectionBounds(groupPlacement) : wallPlacement;
+  const canPaste = copiedItem && (copiedItem.kind!=='hotspot' || gameMode==='survival');
   const wallAt = (point:Point) => [...draft.obstacles].reverse().find(wall=>obstacleContains(wall,point,true));
-  const openComponentMenu = (point:Point, worldPerPixel:number, client:Point) => {
-    if (gameMode==='navigation' && goal && (containsPoint(goal,point) || wallHandleAt(goal,point,worldPerPixel))) {
-      setComponentMenu(null);
+  const objectAt = (point:Point,pixel:number):MapObject|undefined => {
+    const hotspot = hotspotAt(draft,point,pixel)?.spot;
+    if (hotspot) return {kind:'hotspot',value:hotspot};
+    if (gameMode==='navigation' && goal && containsPoint(goal,point)) return {kind:'goal',value:goal};
+    const wall = wallAt(point);
+    return wall && {kind:'wall',value:wall};
+  };
+  const openComponentMenu = (point:Point, worldPerPixel:number, client:Point, secondary:boolean) => {
+    const hit = objectAt(point,worldPerPixel);
+    if (groupObjects.length && !secondary) return;
+    if (secondary && hit && groupKeys.includes(objectKey(hit))) {
+      setComponentMenu({kind:'copy',item:{kind:'group',data:groupObjects},client});
       return;
     }
+    if (gameMode==='navigation' && goal && (containsPoint(goal,point) || wallHandleAt(goal,point,worldPerPixel))) {
+      if (secondary) {
+        selectObjects([{kind:'goal',value:goal}]);
+        setComponentMenu({kind:'copy',item:{kind:'group',data:[{kind:'goal',value:goal}]},client});
+      } else setComponentMenu(null);
+      return;
+    }
+    setGroupKeys([]);
     setGoalSelected(false);
     const hotspotHit = hotspotAt(draft,point,worldPerPixel);
     if (hotspotHit) {
@@ -624,7 +682,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       tools.selectHotspot('');
       const {width,height,boostable,rotation,kind} = wall;
       setComponentMenu({kind:'copy',item:{kind:'wall',data:{width,height,boostable,rotation,kind}},client});
-    } else if (copiedItem && (copiedItem.kind==='wall' || gameMode==='survival') && isEmptyPastePoint(draft,point,worldPerPixel)) {
+    } else if (canPaste && isEmptyPastePoint(draft,point,worldPerPixel)) {
       setSel(null);
       tools.selectHotspot('');
       setComponentMenu({kind:'paste',point,client});
@@ -636,9 +694,19 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setComponentMenu(null);
   };
   const pasteComponent = () => {
-    if (!wallPlacement && !hotspotPlacement) return;
     const id = crypto.randomUUID();
-    if (wallPlacement) {
+    if (groupPlacement) {
+      const copies:MapObject[] = groupPlacement.map(object=>object.kind==='goal' ? object
+        : {...object,value:{...object.value,id:crypto.randomUUID()}} as MapObject);
+      change(room=>{
+        for (const object of copies) {
+          if (object.kind==='wall') room.obstacles.push(object.value);
+          else if (object.kind==='hotspot') (room.hotspots ??= []).push(object.value);
+          else room.goal = object.value;
+        }
+      });
+      selectObjects(copies);
+    } else if (wallPlacement) {
       change(room=>{room.obstacles.push({...wallPlacement,id})});
       setSel(id);
     } else if (hotspotPlacement) {
@@ -680,6 +748,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const beginJSON = () => {
     if (mode==='json') return;
     tools.reset();
+    setGroupKeys([]);
     setComponentMenu(null);
     setJson(null);
     setMode('json');
@@ -694,6 +763,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const applyDefinition = (definition:RoomDefinition) => {
     tools.reset();
     drag.current = null;
+    setGroupKeys([]);
     setHistory(previous=>recordDraft(previous,definition));
     setJson(null);
     setMode('visual');
@@ -713,6 +783,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (!pendingMode) return;
     setComponentMenu(null);
     setGoalSelected(false);
+    setGroupKeys([]);
     if (pendingMode.definition) applyDefinition(pendingMode.definition);
     else {
       tools.reset();
@@ -722,13 +793,42 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     }
     setPendingMode(null);
   };
-  const onPointer = (point: Point, kind: 'down' | 'move' | 'up', worldPerPixel: number) => {
+  const onSelectionBox = (box:Rect|null,commit:boolean) => {
+    setMarquee(commit ? null : box);
+    if (box) setComponentMenu(null);
+    if (box && commit) selectObjects(objectsInBox(objects,box));
+  };
+  const onPointer = (point: Point, kind: 'down' | 'move' | 'up', worldPerPixel: number, shiftKey:boolean) => {
     if (kind==='down') {
       gesture.current = Symbol();
+      if (shiftKey) {
+        const hit = objectAt(point,worldPerPixel);
+        if (hit) {
+          const key = objectKey(hit);
+          selectObjects(selection.some(object=>objectKey(object)===key)
+            ? selection.filter(object=>objectKey(object)!==key) : [...selection,hit]);
+        }
+        return 'default';
+      }
+      const hit = groupKeys.length && objectAt(point,worldPerPixel);
+      if (!tools.active && hit && groupObjects.length>1 && groupKeys.includes(objectKey(hit))) {
+        drag.current = {kind:'group-move',start:point,original:groupObjects};
+        return 'move';
+      }
+      if (groupKeys.length) setGroupKeys([]);
       setGoalSelected(false);
     }
     const group = gesture.current;
     if (kind==='up') gesture.current = undefined;
+    if (drag.current?.kind==='group-move') {
+      const {start,original} = drag.current;
+      if (kind==='up') drag.current = null;
+      else if (kind==='move') change(room=>{
+        const moved = translateObjects(original,{x:point.x-start.x,y:point.y-start.y},room.arena);
+        if (objectsClearSpawn(room,moved)) updateObjects(room,moved);
+      },group);
+      return 'move';
+    }
     const toolCursor = drag.current ? undefined : tools.pointer(point,kind,worldPerPixel,group);
     if (toolCursor !== undefined) {
       if (kind==='down') setSel(null);
@@ -862,13 +962,46 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     change(room=>{room.goal=null});
     setGoalSelected(false);
   };
+  const deleteSelection = () => {
+    change(room=>removeObjects(room,new Set(groupKeys)));
+    selectObjects([]);
+    setComponentMenu(null);
+  };
+  const moveSelection = (axis:'x'|'y',value:number) => {
+    const bounds = selectionBounds(groupObjects);
+    const delta = axis==='x' ? {x:value-bounds.x,y:0} : {x:0,y:value-bounds.y};
+    const updated = translateObjects(groupObjects,delta,draft.arena);
+    if (updated.every((object,i)=>object.value.x===groupObjects[i].value.x && object.value.y===groupObjects[i].value.y)) return false;
+    if (!objectsClearSpawn(draft,updated)) {
+      setError('That move would overlap the spawn point.');
+      return false;
+    }
+    change(room=>updateObjects(room,updated));
+    setError('');
+    return true;
+  };
+  const editSelection = (key:ObjectField,value:number|boolean) => {
+    const updated = groupObjects.map(object=>editObjectField(object,key,value,draft.arena)).filter(object=>object!==null);
+    if (updated.length!==groupObjects.length || !objectsClearSpawn(draft,updated)) {
+      setError('That value would put an object outside the arena or over the spawn point.');
+      return false;
+    }
+    change(room=>updateObjects(room,updated));
+    setError('');
+    return true;
+  };
   useEffect(()=>{
     if (mode!=='visual' || pendingMode) return;
     const onKey = (event:KeyboardEvent) => {
-      if (event.key!=='Backspace' || event.repeat || event.defaultPrevented ||
+      if ((event.key!=='Backspace' && event.key!=='Delete' && event.key!=='Escape') || event.repeat || event.defaultPrevented ||
           event.metaKey || event.ctrlKey || event.altKey || editorRef.current?.closest('[hidden]')) return;
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],dialog')) return;
-      if (goalSelected && gameMode==='navigation' && goal) {
+      if (event.key==='Escape') {
+        if (!groupKeys.length) return;
+        selectObjects([]);
+      } else if (groupObjects.length) {
+        deleteSelection();
+      } else if (goalSelected && gameMode==='navigation' && goal) {
         removeGoal();
       } else if (!tools.removeHotspot() && !deleteWall() && !tools.removeDrawingVertex()) {
         return;
@@ -899,6 +1032,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     drag.current = null;
     gesture.current = undefined;
     setSel(null);
+    setGroupKeys([]);
     setGoalSelected(false);
     setComponentMenu(null);
     setError('');
@@ -957,13 +1091,14 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     <div className="editor-main">
       <section className="map-panel">
         <CanvasView room={draft} colors={colors} displayMode={displayMode} selected={sel} allowNavigation
-          editorOverlay={{...tools.overlay,pastePreview,goalSelected}}
+          editorOverlay={{...tools.overlay,pastePreview,goalSelected,groupOutlines:groupObjects.map(objectOutline),selectionBox:marquee}}
           onPointer={mode==='visual' ? onPointer : undefined}
-          onMapClick={mode==='visual' ? openComponentMenu : undefined}/>
+          onMapClick={mode==='visual' ? openComponentMenu : undefined}
+          onSelectionBox={mode==='visual' ? onSelectionBox : undefined}/>
         <div className="map-caption">
-          <span aria-live="polite">{mode==='visual' && copiedItem && (copiedItem.kind==='wall' || gameMode==='survival') ?
+          <span aria-live="polite">{mode==='visual' && copiedItem && canPaste ?
             `Copied ${componentName(copiedItem)}. Click empty space to place a copy.` :
-            'Scroll to zoom · drag empty space to pan'}</span>
+            'Scroll to zoom · drag empty space to pan · Shift-click or right-drag to select'}</span>
         </div>
       </section>
       {mode==='visual' && componentMenu && <div className="component-menu" ref={componentMenuRef} role="group" aria-label="Map component actions"
@@ -971,7 +1106,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           top:`clamp(4px, ${componentMenu.client.y+5}px, calc(100vh - 50px))`}}>
         {componentMenu.kind==='copy' ? button(`Copy ${componentName(componentMenu.item)}`,copyComponent) :
           <button type="button" disabled={!pastePreview} onClick={pasteComponent}
-            title={pastePreview ? undefined : 'The copied component cannot be placed here.'}>
+            title={pastePreview ? undefined : 'The copied objects cannot be placed here. A map can contain only one goal.'}>
             Paste {copiedItem && componentName(copiedItem)}
           </button>}
       </div>}
@@ -981,7 +1116,11 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           <textarea className="jsonbox" aria-label="Map JSON" value={json}
             onChange={event=>setJson(event.currentTarget.value===draftJSON ? null : event.currentTarget.value)} spellCheck={false}/>
           {button('Apply JSON to draft',applyJSON,'primary')}
-        </> : <>
+        </> : groupObjects.length>1 ?
+          <SelectionInspector key={groupKeys.join('|')} objects={groupObjects}
+            onMove={moveSelection} onField={editSelection} onDelete={deleteSelection}
+            onCopy={()=>{setCopiedItem({kind:'group',data:groupObjects});setComponentMenu(null)}}/>
+        : <>
           <p className="note">Map positions and dimensions use world units.</p>
           {tools.controls}
           {gameMode==='tracer' && button('Play to Create Trace',()=>{
