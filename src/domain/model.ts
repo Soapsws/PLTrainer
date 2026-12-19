@@ -95,10 +95,28 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 export const isHexColor = (value:unknown):value is string => typeof value==='string' && /^#[\da-f]{6}$/i.test(value);
 function validateTiming(value:unknown, label:string, minimum:number):HotspotTiming {
   const bounds = typeof value==='number' ? timingBounds(value) : value as Partial<TimingBounds>|null;
-  if (!bounds || !finite(bounds.min) || !finite(bounds.max) || bounds.min<minimum || bounds.max<bounds.min) {
-    throw new Error(`Hotspot ${label} needs ordered bounds of at least ${minimum} s.`);
+  if (!bounds || !finite(bounds.min) || !finite(bounds.max) || bounds.min<minimum) {
+    throw new Error(`Hotspot ${label} bounds must be at least ${minimum} s.`);
   }
+  if (bounds.max<bounds.min) throw new Error(`Hotspot ${label} maximum must be at least its minimum.`);
   return bounds.min===bounds.max ? bounds.min : {min:bounds.min,max:bounds.max};
+}
+
+export function validateHotspotTimings(spot:Pick<Hotspot,'start'|'warning'|'active'|'repeat'>) {
+  const start = validateTiming(spot.start,'first warning',0);
+  const warning = validateTiming(spot.warning,'warning duration',.05);
+  const active = validateTiming(spot.active,'lethal duration',.05);
+  const longestCycle = timingBounds(warning).max+timingBounds(active).max;
+  const repeat = spot.repeat===undefined ? undefined : validateTiming(spot.repeat,'time between spawns',0);
+  if (!finite(timingBounds(start).max+longestCycle) ||
+      (repeat!==undefined && !finite(timingBounds(start).max+timingBounds(repeat).max))) {
+    throw new Error('The hotspot timing is too large.');
+  }
+  // Accept decimal sums such as 0.1 + 0.2 versus 0.3 without rewriting the entered interval.
+  if (repeat!==undefined && longestCycle-timingBounds(repeat).min>Number.EPSILON*longestCycle) {
+    throw new Error(`Hotspot time between spawns must be at least ${Number(longestCycle.toPrecision(15))} s, the longest warning plus lethal duration.`);
+  }
+  return {start,warning,active,...(repeat!==undefined && {repeat})};
 }
 
 function rect(v: any, label: string, arena?: {width:number;height:number}): asserts v is Rect {
@@ -213,17 +231,8 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
           !finite(spot.radius) || spot.radius <= 0 || spot.radius > 1000) {
         throw new Error('Hotspots need a center inside the arena and a positive radius.');
       }
-      const start = validateTiming(spot.start,'first warning',0);
-      const warning = validateTiming(spot.warning,'warning duration',.05);
-      const active = validateTiming(spot.active,'lethal duration',.05);
-      const longestCycle = timingBounds(warning).max+timingBounds(active).max;
-      const repeat = spot.repeat === undefined ? undefined : validateTiming(spot.repeat,'repeat interval',longestCycle);
-      if (!finite(timingBounds(start).max+longestCycle) ||
-          (repeat!==undefined && !finite(timingBounds(start).max+timingBounds(repeat).max))) {
-        throw new Error('The hotspot timing is too large.');
-      }
       const {id,x,y,radius} = spot;
-      return {id,x,y,radius,start,warning,active,...(repeat!==undefined && {repeat})};
+      return {id,x,y,radius,...validateHotspotTimings(spot)};
     });
   }
 

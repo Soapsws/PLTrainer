@@ -1,5 +1,6 @@
 let startupError='';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
+import {flushSync} from 'react-dom';
 import { version } from '../package.json';
 import { TrainerDocs } from './TrainerDocs.tsx';
 import { ScreenCamDialog } from './ScreenCamDialog.tsx';
@@ -1136,7 +1137,14 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (hasUnsavedChanges && !window.confirm('Discard unsaved map edits?')) return;
     onCancel();
   };
-  return <div className="screen editor" ref={editorRef}>
+  return <div className="screen editor" ref={editorRef} onPointerDownCapture={event=>{
+    const focused = document.activeElement;
+    if (focused instanceof HTMLInputElement && focused.hasAttribute('data-commit-number') &&
+        event.currentTarget.contains(focused) && event.target!==focused) {
+      // Canvas selection changes on pointerdown, before the browser's normal blur.
+      flushSync(()=>focused.blur());
+    }
+  }}>
     <header className="editor-toolbar">
       <h1 className="editor-title">
         {nameEdit===null ? <button type="button" className="rename-map"

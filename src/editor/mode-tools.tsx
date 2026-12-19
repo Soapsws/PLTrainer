@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { maxHotspots, maxTraceVertices, modeFor, timingBounds, type Hotspot, type Point, type RoomDefinition, type TimingBounds } from '../domain/model.ts';
+import { maxHotspots, maxTraceVertices, modeFor, timingBounds, type Hotspot, type Point, type RoomDefinition } from '../domain/model.ts';
 import { hotspotAt } from './map-clipboard.ts';
 import { moveTraceCorner, pointInArena, snapTracePoint } from './trace-path.ts';
 import type { EditorOverlay } from '../rendering/modes.ts';
+import { CommitNumberField } from './CommitNumberField.tsx';
+import { hotspotTimingError, setHotspotRepeat, setHotspotTiming } from './hotspot-fields.ts';
 
 type Tool = 'draw'|'move'|'hotspot'|null;
 type Change = (edit:(room:RoomDefinition)=>void,gesture?:symbol)=>void;
@@ -19,6 +21,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
   const trace = room.trace ?? [];
   const hotspots = room.hotspots ?? [];
   const hotspot = hotspots.find(spot=>spot.id===hotspotId);
+  const timingError = hotspot && hotspotTimingError(hotspot);
 
   const updatePreview = (point?:Point) => {
     previewRef.current = point;
@@ -183,22 +186,20 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
       <option value="" disabled>Select a hotspot</option>
       {hotspots.map((spot,i)=><option key={spot.id} value={spot.id}>Hotspot {i+1}</option>)}
     </select></label>}
-    {hotspot && <>
+    {hotspot && <div key={hotspot.id}>
       <div className="field-grid">
         {([['x','X'],['y','Y'],['radius','Half-size']] as const).map(([key,label])=>
-          <label key={key}>{label}<input type="number" step="any" value={hotspot[key]}
-            onChange={event=>{
-              const value = Number(event.currentTarget.value);
+          <CommitNumberField key={key} label={label} value={hotspot[key]}
+            onCommit={value=>{
+              const limit = key==='radius' ? 1000 : key==='x' ? room.arena.width : room.arena.height;
+              if (value<=0 || value>limit || (key!=='radius' && value===limit)) return false;
               changeHotspot(spot=>{spot[key]=value});
-            }}/></label>)}
+            }}/>)}
       </div>
       <label className="check">
         <input type="checkbox" checked={hotspot.repeat!==undefined} onChange={event=>{
           const repeat = event.currentTarget.checked;
-          changeHotspot(spot=>{
-            if (repeat) spot.repeat = Math.max(7,timingBounds(spot.warning).max+timingBounds(spot.active).max);
-            else delete spot.repeat;
-          });
+          changeHotspot(spot=>setHotspotRepeat(spot,repeat));
         }}/> Repeat hotspot
       </label>
       {timingFields.map(([key,label])=>{
@@ -209,21 +210,16 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
           <legend>{label} (s)</legend>
           <div className="field-grid">
             {([['min','Min'],['max','Max']] as const).map(([bound,caption])=>
-              <label key={bound}>{caption}<input aria-label={`${label} ${caption.toLowerCase()}`} type="number"
-                min="0" step="any" value={bounds[bound]} onChange={event=>{
-                  const value = Number(event.currentTarget.value);
-                  changeHotspot(spot=>{
-                    const next:TimingBounds = {...timingBounds(spot[key] ?? timing),[bound]:value};
-                    spot[key] = next.min===next.max ? next.min : next;
-                  });
-                }}/></label>)}
+              <CommitNumberField key={bound} label={caption} ariaLabel={`${label} ${caption.toLowerCase()}`}
+                value={bounds[bound]} onCommit={value=>changeHotspot(spot=>setHotspotTiming(spot,key,bound,value))}/>)}
           </div>
         </fieldset>;
       })}
+      {timingError && <p className="error" role="alert">{timingError}</p>}
       <button type="button" aria-keyshortcuts="Backspace" onClick={removeHotspot}>
         Remove hotspot <em>(Backspace)</em>
       </button>
-    </>}
+    </div>}
   </> : null;
 
   return {pointer,overlay,controls,hotspotId,active:tool!==null,selectHotspot:setHotspotId,removeHotspot,

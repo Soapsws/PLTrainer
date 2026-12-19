@@ -57,11 +57,20 @@ test('group paste preserves offsets and refuses duplicate Navigation goals', () 
   assert.equal(placeObjects(room,[wall,goal],{x:23,y:12}),null);
 });
 
-test('editing shared hotspot timing keeps the repeat range valid', () => {
+test('editing a shared hotspot bound preserves the other bounds until explicitly edited', () => {
   const room = {...newRoom(),mode:'survival' as const,hotspots:[{id:'spot',x:30,y:10,radius:2,start:3,warning:2,active:1,repeat:7}]};
   const spot = mapObjects(room).at(-1)!;
-  const changed = editObjectField(spot,'warningMax',8,room.arena);
+  const changed = editObjectField(spot,'warningMin',7.25,room.arena);
   assert.ok(changed);
   updateObjects(room,[changed]);
-  assert.equal(timingBounds(validateRoom(room).hotspots![0].repeat!).min,9);
+  assert.deepEqual(timingBounds(room.hotspots[0].warning),{min:7.25,max:2});
+  assert.equal(room.hotspots[0].repeat,7);
+  assert.throws(()=>validateRoom(room),/maximum must be at least its minimum/);
+  updateObjects(room,[editObjectField(changed,'warningMax',8.25,room.arena)!]);
+  assert.equal(room.hotspots[0].repeat,7);
+  assert.throws(()=>validateRoom(room),/time between spawns must be at least 9.25/);
+  const current = mapObjects(room).at(-1)!;
+  const repeatMin = editObjectField(current,'repeatMin',9.25,room.arena)!;
+  updateObjects(room,[editObjectField(repeatMin,'repeatMax',9.5,room.arena)!]);
+  assert.deepEqual(timingBounds(validateRoom(room).hotspots![0].repeat!),{min:9.25,max:9.5});
 });

@@ -3,6 +3,7 @@ import { obstacleColor } from '../rendering/colors.ts';
 import { cardinalRotation, fitObstacle, obstacleBounds, obstacleContains, obstacleCorners, obstacleEpsilon, rectCenter, rotateAround } from '../domain/obstacles.ts';
 import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
 import { segmentRectFraction } from '../physics/geometry.ts';
+import { setHotspotRepeat, setHotspotTiming } from './hotspot-fields.ts';
 
 export type MapObject = {kind:'wall'; value:Obstacle} | {kind:'hotspot'; value:Hotspot} | {kind:'goal'; value:Rect};
 export const objectKey = (object:MapObject) => object.kind==='goal' ? 'goal' : `${object.kind}:${object.value.id}`;
@@ -166,27 +167,18 @@ export function editObjectField(object:MapObject,key:ObjectField,value:ObjectFie
   if (object.kind==='wall' && key==='boostable') return {...object,value:{...object.value,boostable:Boolean(value)}};
   if (object.kind==='hotspot' && key==='repeat') {
     const spot = {...object.value};
-    if (value) spot.repeat ??= Math.max(7,timingBounds(spot.warning).max+timingBounds(spot.active).max);
-    else delete spot.repeat;
+    setHotspotRepeat(spot,Boolean(value));
     return {...object,value:spot};
   }
   if (typeof value!=='number' || !Number.isFinite(value)) return null;
   if (object.kind==='hotspot') {
-    if (key==='radius') return {...object,value:{...object.value,radius:Math.max(.05,Math.min(1000,value))}};
-    const [timing,bound] = timingField(key);
-    const bounds = timingBounds(object.value[timing]!);
-    const minimum = timing==='start' ? 0 : timing==='repeat'
-      ? timingBounds(object.value.warning).max+timingBounds(object.value.active).max : .05;
-    const next = Math.max(minimum,value);
-    const min = bound==='min' ? next : Math.min(bounds.min,next);
-    const max = bound==='max' ? next : Math.max(bounds.max,min);
-    const spot = {...object.value,[timing]:min===max ? min : {min,max}};
-    if (spot.repeat!==undefined && (timing==='warning' || timing==='active')) {
-      const cycle = timingBounds(spot.warning).max+timingBounds(spot.active).max;
-      const repeat = timingBounds(spot.repeat);
-      const min = Math.max(repeat.min,cycle), max = Math.max(repeat.max,min);
-      spot.repeat = min===max ? min : {min,max};
+    const spot = {...object.value};
+    if (key==='radius') {
+      if (value<=0 || value>1000) return null;
+      return {...object,value:{...spot,radius:value}};
     }
+    const [timing,bound] = timingField(key);
+    setHotspotTiming(spot,timing,bound,value);
     return {...object,value:spot};
   }
   if (key!=='width' && key!=='height' || value<=0) return null;
