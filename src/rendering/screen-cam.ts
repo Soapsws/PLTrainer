@@ -1,4 +1,5 @@
-import type { RoomDefinition } from '../domain/model.ts';
+import type { SimulationState } from '../simulation/engine.ts';
+import { arenaBackdrop } from './arena.ts';
 import { fit, paint, type SnakeDisplayMode } from './canvas.ts';
 import type { Colors } from './colors.ts';
 
@@ -27,9 +28,7 @@ export function saveScreenCamSettings(settings:ScreenCamSettings) {
   localStorage.setItem(storageKey,JSON.stringify(settings));
 }
 
-export const loadScreenCapture = () => import('html2canvas');
-
-export async function capturePNG(kind:'screen'|'map', settings:ScreenCamSettings, room:RoomDefinition|null,
+export function capturePNG(kind:'screen'|'map', settings:ScreenCamSettings, run:SimulationState, visibleCanvas:HTMLCanvasElement,
   colors:Colors, displayMode:SnakeDisplayMode):Promise<Blob> {
   const resolution = captureResolutions.find(({height})=>height===settings.height) ?? captureResolutions[1];
   const canvas = document.createElement('canvas');
@@ -39,22 +38,14 @@ export async function capturePNG(kind:'screen'|'map', settings:ScreenCamSettings
   if (!ctx) throw new Error('Image capture is unavailable in this browser.');
 
   if (kind==='map') {
-    if (!room) throw new Error('Select a map before taking a map shot.');
     const padding = Math.round(resolution.height * .023);
-    paint(ctx,room,fit(room,canvas.width,canvas.height,padding),null,null,undefined,{colors,displayMode,devicePixelRatio:1});
+    paint(ctx,run.room,fit(run.room,canvas.width,canvas.height,padding),run,null,undefined,{colors,displayMode,devicePixelRatio:1});
   } else {
-    const {default:renderScreen} = await loadScreenCapture();
-    const root = document.documentElement;
-    const width = root.clientWidth;
-    const height = root.clientHeight;
-    const background = getComputedStyle(root).backgroundColor;
-    const scale = Math.min(canvas.width/width,canvas.height/height);
-    const screen = await renderScreen(root,{
-      width,height,x:window.scrollX,y:window.scrollY,scale,backgroundColor:background,logging:false,
-    });
-    ctx.fillStyle = background;
+    const scale = Math.min(canvas.width/visibleCanvas.width,canvas.height/visibleCanvas.height);
+    const width = Math.round(visibleCanvas.width*scale), height = Math.round(visibleCanvas.height*scale);
+    ctx.fillStyle = arenaBackdrop;
     ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(screen,Math.floor((canvas.width-screen.width)/2),Math.floor((canvas.height-screen.height)/2));
+    ctx.drawImage(visibleCanvas,Math.floor((canvas.width-width)/2),Math.floor((canvas.height-height)/2),width,height);
   }
 
   return new Promise((resolve,reject)=>{

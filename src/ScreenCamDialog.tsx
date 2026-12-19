@@ -13,7 +13,7 @@ export function ScreenCamDialog({settings,onChange,onClose}:{
     <label className="screen-cam-toggle">
       <input type="checkbox" checked={settings.enabled}
         onChange={event=>onChange({...settings,enabled:event.currentTarget.checked})}/>
-      Enable capture shortcuts
+      Enable ScreenCam
     </label>
     <label>PNG resolution
       <select value={settings.height} onChange={event=>{
@@ -24,9 +24,10 @@ export function ScreenCamDialog({settings,onChange,onClose}:{
       </select>
     </label>
     <dl className="screen-cam-shortcuts">
-      <dt><kbd>1</kbd></dt><dd>Download the current PLTrainer screen.</dd>
-      <dt><kbd>2</kbd></dt><dd>Download the full map, including any applied editor changes.</dd>
+      <dt><kbd>1</kbd></dt><dd>Download current visible screen</dd>
+      <dt><kbd>2</kbd></dt><dd>Download current map state</dd>
     </dl>
+    <p className="note">Both show the current run, including your snake, with the HUD hidden.</p>
     <div className="actions"><button type="button" className="primary" onClick={onClose}>Done</button></div>
   </dialog>;
 }

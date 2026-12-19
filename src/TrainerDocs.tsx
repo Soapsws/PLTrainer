@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react';
 
 const controls = [
   {title:'ScreenCam', rows:[
-    [['1'],'Download the current PLTrainer screen as a PNG.'],
-    [['2'],'Download the full map as a PNG, without the interface.'],
+    [['1'],'Download the current gameplay view as a PNG.'],
+    [['2'],'Download the entire arena in its current gameplay state as a PNG.'],
   ]},
   {title:'During a run', rows:[
     [['↑','←','↓','→'],'or',['W','A','S','D'],'Steer. The snake moves forward automatically.'],
@@ -92,7 +92,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
       </section>
       <section>
         <h3>ScreenCam Settings</h3>
-        <p>Open <strong>ScreenCam Settings</strong> beside Docs to change PNG resolution or turn off the shortcuts. Screen shots include the interface and HUD. Map shots fit the full arena and use the current draft while editing.</p>
+        <p>Open <strong>ScreenCam Settings</strong> beside Docs to change PNG resolution or turn off the shortcuts. Both captures include your snake and hide the HUD.</p>
       </section>
     </div>
   </dialog>;

@@ -1,9 +1,9 @@
 let startupError='';
-import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
+import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
 import { version } from '../package.json';
 import { TrainerDocs } from './TrainerDocs.tsx';
 import { ScreenCamDialog } from './ScreenCamDialog.tsx';
-import { capturePNG,loadScreenCamSettings,loadScreenCapture,saveScreenCamSettings } from './rendering/screen-cam.ts';
+import { capturePNG,loadScreenCamSettings,saveScreenCamSettings } from './rendering/screen-cam.ts';
 import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeObstacle, resizeWallEdge, rotationHandle, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
@@ -539,17 +539,12 @@ const componentName = (item:MapClipboardItem) => item.kind==='wall' && item.data
   ? 'snake segment' : item.kind;
 type ComponentMenu = {client:Point} & ({kind:'copy';item:MapClipboardItem} | {kind:'paste';point:Point});
 
-function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace,captureDraftRef}:{
+function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   stored:StoredRoom;colors:Colors;displayMode:SnakeDisplayMode;
   onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
-  captureDraftRef:React.RefObject<RoomDefinition|null>;
 }) {
   const [history,setHistory] = useState(()=>startHistory(stored.definition));
   const {draft,json:draftJSON} = history.present;
-  useLayoutEffect(()=>{
-    captureDraftRef.current = draft;
-    return ()=>{captureDraftRef.current = null};
-  },[captureDraftRef,draft]);
   const [sel,setSel] = useState<string|null>(null);
   const [goalSelected,setGoalSelected] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -1167,7 +1162,7 @@ const [folderDialog,setFolderDialog] = useState<FolderAction|null>(null);
 const [docsOpen,setDocsOpen] = useState(false);
 const [screenCamOpen,setScreenCamOpen] = useState(false);
 const [screenCam,setScreenCam] = useState(loadScreenCamSettings);
-const captureDraftRef = useRef<RoomDefinition|null>(null);
+const gameMapRef = useRef<HTMLDivElement>(null);
 const pendingCaptures = useRef(new Set<'screen'|'map'>());
 const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(rooms:StoredRoom[],nextFolders=folders,installedPrebuiltMaps=library.installedPrebuiltMaps)=>{try{const next={rooms,folders:nextFolders,installedPrebuiltMaps};saveLibrary(next);setLibrary(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
@@ -1179,10 +1174,7 @@ const run = recording?.run ?? gameRun;
 const hudAccuracy = run?.trace ? (run.result ? traceAccuracy(run.trace) : liveTraceAccuracy(run.trace)) : null;
 const playing = screen==='game' || recording!==null;
 useEffect(()=>{
-  if (screenCam.enabled) void loadScreenCapture().catch(()=>{});
-},[screenCam.enabled]);
-useEffect(()=>{
-  if (!screenCam.enabled) return;
+  if (!screenCam.enabled || !playing || !run) return;
   const capture = async (event:KeyboardEvent) => {
     if ((event.key!=='1' && event.key!=='2') || event.defaultPrevented || event.repeat || event.isComposing ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -1190,12 +1182,12 @@ useEffect(()=>{
     if (document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]')) return;
     event.preventDefault();
     const kind = event.key==='1' ? 'screen' : 'map';
-    if (pendingCaptures.current.has(kind)) return;
+    const visibleCanvas = gameMapRef.current?.querySelector('canvas');
+    if (!visibleCanvas || pendingCaptures.current.has(kind)) return;
     pendingCaptures.current.add(kind);
-    const room = (screen==='editor' ? captureDraftRef.current : screen==='game' ? run?.room : chosen?.definition) ?? null;
     try {
-      const blob = await capturePNG(kind,screenCam,room,colors,screen==='home' ? 'snake' : displayMode);
-      const name = room?.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'pltrainer';
+      const blob = await capturePNG(kind,screenCam,run,visibleCanvas,colors,displayMode);
+      const name = run.room.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'pltrainer';
       const timestamp = new Date().toISOString().replace(/[:.]/g,'-');
       downloadBlob(blob,`${name}-${kind}-${timestamp}.png`);
     } catch (error) {
@@ -1206,7 +1198,7 @@ useEffect(()=>{
   };
   window.addEventListener('keydown',capture);
   return ()=>window.removeEventListener('keydown',capture);
-},[screenCam,screen,run,chosen,colors,displayMode]);
+},[screenCam,playing,run,colors,displayMode]);
 const [countdownRemaining,setCountdownRemaining] = useState(0);
 const frameDiagnostics = useRef<FrameDiagnostics>({fps:null,turnDelaysMs:[]});
 const resetRunClock = (next:SimulationState) => {
@@ -1633,7 +1625,7 @@ return <>
       }
     }}/>}
   {screen==='editor' && chosen && <div hidden={recording!==null}>
-    <Editor key={chosen.id} stored={chosen} colors={colors} displayMode={displayMode} onRecordTrace={startRecording} captureDraftRef={captureDraftRef}
+    <Editor key={chosen.id} stored={chosen} colors={colors} displayMode={displayMode} onRecordTrace={startRecording}
       onSave={definition=>{
         if (saveDefinition(chosen,definition)) {
           setScreen(modeFor(chosen.definition)===modeFor(definition) ? returnScreen : 'home');
@@ -1641,20 +1633,20 @@ return <>
       }} onCancel={()=>setScreen(returnScreen)}/>
   </div>}
   {playing && run && <div className="screen game">
-    <div className="game-map">
+    <div className="game-map" ref={gameMapRef}>
       <CanvasView room={run.room} run={run} drawRef={paintRunRef} resetViewRef={resetRunViewRef} displayMode={displayMode} colors={colors}/>
     </div>
     {countdownRemaining>0 && !run.result && <div className="game-countdown" role="status">
       <span>Starting in</span><strong>{countdownRemaining}</strong>
     </div>}
+    <dl className="game-status" aria-label="Run stats">
+      {run.mode!=='tracer' && <div><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>}
+      {run.trace && <div><dt>Accuracy:</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
+      {!recording && (run.mode==='survival' || run.result) &&
+        <div><dt>Time:</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
+    </dl>
     <aside className={`game-overlay${run.result ? ' game-overlay-expanded' : ''}`} aria-label="Run controls">
       <header className="game-hud">
-        <dl className="game-status">
-          {run.mode!=='tracer' && <div><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>}
-          {!recording && (run.mode==='survival' || run.result) &&
-            <div><dt>Time:</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
-          {run.trace && <div><dt>Accuracy:</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
-        </dl>
         <div className="actions compact">
           {!run.result && <span className="boost-shortcut">Boost <em>(Shift)</em></span>}
           {button(displayModeLabels[nextDisplayMode(displayMode)],()=>setDisplayMode(nextDisplayMode),'','X')}
