@@ -208,7 +208,8 @@ function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawR
       const pan = navigable && (!onPointer || cursor === 'grab')
         ? {x:view.current.x,y:view.current.y}
         : undefined;
-      pointerDrag.current = {id:event.pointerId,start:client,pan,moved:false,menu:Boolean(onMapClick && !event.shiftKey && cursor!=='crosshair' && cursor!=='grabbing')};
+      pointerDrag.current = {id:event.pointerId,start:client,pan,moved:false,
+        menu:Boolean(onMapClick && !event.shiftKey && cursor!=='crosshair' && cursor!=='grabbing' && !cursor?.endsWith('-resize'))};
       canvas.setPointerCapture(event.pointerId);
       canvas.style.cursor = pan ? 'grabbing' : cursor ?? '';
     } else {
@@ -695,7 +696,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     return wall && {kind:'wall',value:wall};
   };
   const openComponentMenu = (point:Point, worldPerPixel:number, client:Point, secondary:boolean) => {
-    if (!secondary && arenaSelected && wallHandleAt({x:0,y:0,...draft.arena},point,worldPerPixel)) return;
     if (secondary) setArenaSelected(false);
     const hit = objectAt(point,worldPerPixel);
     if (groupObjects.length && !secondary) return;
@@ -851,11 +851,48 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const onPointer = (point:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean,viewport:Rect) => {
     const canvasPoint = {x:point.x-viewport.x,y:point.y-viewport.y};
     const arenaEdge = arenaSelected && wallHandleAt({x:0,y:0,...draft.arena},point,worldPerPixel);
+    const wallEdge = selected && wallHandleAt(selected,point,worldPerPixel);
+    const goalEdge = goal && wallHandleAt(goal,point,worldPerPixel);
+    const hotspotEdge = !tools.active && hotspotAt(draft,point,worldPerPixel)?.resize;
     const border = onArenaBorder(draft.arena,point,worldPerPixel);
     const widget = rotationBounds && rotationWidget(rotationBounds,viewport,worldPerPixel);
     const onRotate = widget && Math.hypot(point.x-widget.handle.x,point.y-widget.handle.y)<=12*worldPerPixel;
+    // Match the paint order from the topmost widget to the bottommost.
+    const widgetCursor = onRotate ? 'grab'
+      : arenaEdge ? wallResizeCursor(arenaEdge)
+      : wallEdge ? wallResizeCursor(wallEdge,selected?.rotation)
+      : goalEdge ? wallResizeCursor(goalEdge)
+      : hotspotEdge ? 'nwse-resize' : undefined;
     if (kind==='down') {
       gesture.current = Symbol();
+      if (widgetCursor) setComponentMenu(null);
+      if (onRotate && widget) {
+        const initialAngle = rotationObjects.length===1 ? selected?.rotation ?? 0 : 0;
+        drag.current = {kind:'rotate',start:point,original:rotationObjects,widget,initialAngle};
+        setRotationDrag({...widget,active:true});
+        return 'grabbing';
+      }
+      if (arenaEdge) {
+        drag.current = {kind:'arena-edge',edge:arenaEdge,start:canvasPoint,original:draft};
+        setArenaResize({edge:arenaEdge,arena:draft.arena});
+        return widgetCursor;
+      }
+      if (wallEdge && selected) {
+        drag.current = {kind:'wall-edge',edge:wallEdge,start:point,original:selected};
+        return widgetCursor;
+      }
+      if (goalEdge && goal) {
+        selectObjects(gameMode==='navigation' ? [{kind:'goal',value:goal}] : []);
+        drag.current = {kind:'goal-edge',edge:goalEdge,start:point,original:goal};
+        return widgetCursor;
+      }
+      if (hotspotEdge) {
+        setGroupKeys([]);
+        setGoalSelected(false);
+        setArenaSelected(false);
+        setSel(null);
+        return tools.pointer(point,kind,worldPerPixel,gesture.current);
+      }
       if (shiftKey) {
         const hit = objectAt(point,worldPerPixel);
         if (hit) {
@@ -864,18 +901,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             ? selection.filter(object=>objectKey(object)!==key) : [...selection,hit]);
         }
         return 'default';
-      }
-      if (!tools.active && arenaEdge) {
-        drag.current = {kind:'arena-edge',edge:arenaEdge,start:canvasPoint,original:draft};
-        setArenaResize({edge:arenaEdge,arena:draft.arena});
-        return wallResizeCursor(arenaEdge);
-      }
-      if (onRotate && widget) {
-        const initialAngle = rotationObjects.length===1 ? selected?.rotation ?? 0 : 0;
-        drag.current = {kind:'rotate',start:point,original:rotationObjects,widget,initialAngle};
-        setRotationDrag({...widget,active:true});
-        setComponentMenu(null);
-        return 'grabbing';
       }
       const hit = groupKeys.length && objectAt(point,worldPerPixel);
       if (!tools.active && hit && groupObjects.length>1 && groupKeys.includes(objectKey(hit))) {
@@ -925,6 +950,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       }
       return wallResizeCursor(edge);
     }
+    if (kind==='move' && !drag.current && !tools.isDragging() && widgetCursor) return widgetCursor;
     const toolCursor = drag.current ? undefined : tools.pointer(point,kind,worldPerPixel,group);
     if (toolCursor !== undefined) {
       if (kind==='down') {
@@ -940,8 +966,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     }
 
     const onSpawn = Math.hypot(point.x-spawn.x,point.y-spawn.y) < 12*worldPerPixel;
-    const edge = selected && wallHandleAt(selected, point, worldPerPixel);
-    const goalEdge = goal && wallHandleAt(goal,point,worldPerPixel);
     if (kind === 'down') {
       setArenaSelected(false);
       tools.selectHotspot('');
@@ -953,17 +977,11 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         setSel(null);
         return 'move';
       }
-      if (goal && (goalEdge || containsPoint(goal,point))) {
+      if (goal && containsPoint(goal,point)) {
         setGoalSelected(gameMode==='navigation');
-        drag.current = goalEdge
-          ? {kind:'goal-edge',edge:goalEdge,start,original:goal}
-          : {kind:'goal-move',start,original:goal};
+        drag.current = {kind:'goal-move',start,original:goal};
         setSel(null);
-        return goalEdge ? wallResizeCursor(goalEdge) : 'move';
-      }
-      if (edge && selected) {
-        drag.current = {kind:'wall-edge', edge, start, original:{...selected}};
-        return wallResizeCursor(edge,selected.rotation);
+        return 'move';
       }
       const wall = wallAt(point);
       if (wall) {
@@ -987,11 +1005,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
 
     const active = drag.current;
     if (!active) {
-      if (arenaEdge) return wallResizeCursor(arenaEdge);
       if (gameMode==='tracer' && onSpawn) return 'move';
-      if (onRotate) return 'grab';
-      if (goalEdge) return wallResizeCursor(goalEdge);
-      return edge ? wallResizeCursor(edge,selected?.rotation) : border ? 'pointer' : undefined;
+      return border ? 'pointer' : undefined;
     }
     const {start, original} = active;
     const delta = {x: point.x - start.x, y: point.y - start.y};

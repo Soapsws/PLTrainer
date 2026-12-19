@@ -139,7 +139,7 @@ if (handlePixelSize) {
   ctx.font = `${15 * pixel}px system-ui`;
   ctx.lineWidth = pixel;
   const arena = appearance?.editor?.arenaSelected && {x:0,y:0,...room.arena};
-  for (const [rectangle,color] of [[selectedWall,'#fff6a5'],[goal,appearance?.editor?.goalSelected ? '#fff6a5' : colors.endpoint],
+  for (const [rectangle,color] of [[goal,appearance?.editor?.goalSelected ? '#fff6a5' : colors.endpoint],[selectedWall,'#fff6a5'],
     [arena,'#fff6a5']] as const) {
     if (!rectangle) continue;
     for (const {edge, center} of wallHandles(rectangle, pixel)) {
