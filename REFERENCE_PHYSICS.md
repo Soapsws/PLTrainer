@@ -20,8 +20,10 @@ server coordinates per trainer world unit.
 ## Current trainer rules
 
 The provisional rules in `src/physics/calibrated-profile.ts` retain the
-food pickup radius, the score-to-length growth rule, the width curve, and
-the camera scaling from the trainer’s earlier implementation. Food combo
+food pickup radius, the score-to-length growth rule, and the width curve.
+The play camera uses Dalrae’s score curve directly, from 2.0 at zero points
+to 1.5 at about 667 points. A run starts at the zoom for its starting score,
+then eases to the new target as score increases. Food combo
 speed adds to the calibrated rubbing speed. Boostable walls require
 parallel travel and a perpendicular projection onto the edge.
 

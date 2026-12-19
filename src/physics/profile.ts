@@ -29,7 +29,7 @@ export type PhysicsProfile = {
   };
   camera: {
     nominalViewport:Viewport;
-    scaleForLength:(length:number,viewport:Viewport)=>number;
+    scaleForScore:(score:number,viewport:Viewport)=>number;
     easeScale:(current:number,target:number,elapsedSeconds:number)=>number;
     focus:(head:Point,heading:Direction)=>Point;
   };

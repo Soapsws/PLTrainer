@@ -71,14 +71,14 @@ function CanvasView({room,run,selected,onPointer,onMapClick,drawRef,resetViewRef
       if (run?.result && reviewPath) {
         t = fitTraceReview(reviewPath,w,h,dpr,run.trace);
       } else if (run) {
-        const length = run.bodyState.targetLength;
+        const score = run.bodyState.score;
         const camera = run.profile.camera;
-        const targetZoom = camera.scaleForLength(length,camera.nominalViewport);
+        const targetZoom = camera.scaleForScore(score,camera.nominalViewport);
         const elapsed = run.time - previousSimulationTime;
         displayedZoom = displayedZoom === undefined ? targetZoom : camera.easeScale(displayedZoom,targetZoom,elapsed);
         previousSimulationTime = run.time;
         const viewport = { width:box.width, height:box.height };
-        const scale = camera.scaleForLength(length,viewport) * displayedZoom / targetZoom * dpr;
+        const scale = camera.scaleForScore(score,viewport) * displayedZoom / targetZoom * dpr;
         const focus = camera.focus(run.head,run.direction);
         // Center on a device pixel so the one-pixel tracer stays crisp at the head.
         t = {
@@ -1431,7 +1431,14 @@ const closeMapDialog = () => {
 };
 const saveDefinition = (map:StoredRoom, definition:RoomDefinition) => {
   const personalBest = sameCourse(map.definition,definition) ? map.local.personalBest : undefined;
-  return update({...map,definition,local:{...map.local,personalBest}});
+  const saved = {...map,definition,local:{...map.local,personalBest}};
+  if (!update(saved)) return false;
+  const returningToRun = screen==='game' || (screen==='editor' && returnScreen==='game');
+  if (returningToRun && run && map.id===chosen?.id && run.mode===modeFor(definition) &&
+      run.room.startingScore!==definition.startingScore) {
+    start(saved);
+  }
+  return true;
 };
 const deleteMap = (map:StoredRoom) => {
   const next = rooms.filter(item=>item.id!==map.id);

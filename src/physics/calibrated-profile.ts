@@ -6,7 +6,7 @@ import { clientCoordinatesPerWorldUnit } from './world-units.ts';
 import { lengthForScore, thicknessForLength } from './snake-size.ts';
 
 // These rules preserve the trainer's pre-split behavior. The rubbing fit
-// does not validate food, growth, turn timing, or the rendered camera.
+// does not validate food, growth, or turn timing.
 const provisionalFood = {
   intervalSeconds:.1,
   pickupRadius:.6,
@@ -19,12 +19,12 @@ const provisionalFood = {
   speedPerComboUnit:.006,
 };
 
-const provisionalCamera = {
+const referenceCamera = {
   nominalViewport:{width:1500,height:850},
-  zoomStartLength:2,
   spawnZoom:2,
   minimumZoom:1.5,
-  zoomLengthSpan:20,
+  // Dalrae reaches minimum zoom at 100 added server units (10 points per 1.5 units).
+  minimumZoomScore:100 / 1.5 * 10,
   viewportFactor:.92,
   zoomRetention:.9,
   zoomReferenceHz:60,
@@ -73,16 +73,16 @@ export const calibratedProfile:PhysicsProfile = {
     tailTravelAfter:tailTravelAfterGrowth,
   },
   camera:{
-    nominalViewport:provisionalCamera.nominalViewport,
-    scaleForLength:(length,viewport)=>{
-      const {nominalViewport,zoomStartLength,spawnZoom,minimumZoom,zoomLengthSpan,viewportFactor} = provisionalCamera;
-      const progress = Math.max(0,Math.min(1,(length-zoomStartLength)/zoomLengthSpan));
+    nominalViewport:referenceCamera.nominalViewport,
+    scaleForScore:(score,viewport)=>{
+      const {nominalViewport,spawnZoom,minimumZoom,minimumZoomScore,viewportFactor} = referenceCamera;
+      const progress = Math.max(0,Math.min(1,score/minimumZoomScore));
       const zoom = spawnZoom+(minimumZoom-spawnZoom)*progress;
       return clientCoordinatesPerWorldUnit*zoom*viewportFactor*
         Math.max(viewport.height/nominalViewport.height,viewport.width/nominalViewport.width);
     },
     easeScale:(current,target,elapsed)=>current+(target-current)*
-      (1-provisionalCamera.zoomRetention**(provisionalCamera.zoomReferenceHz*elapsed)),
+      (1-referenceCamera.zoomRetention**(referenceCamera.zoomReferenceHz*elapsed)),
     focus:head=>head,
   },
   collision:{firstCollision},

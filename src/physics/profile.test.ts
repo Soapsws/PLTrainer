@@ -34,11 +34,14 @@ test('a 100,000-point start uses the existing growth and thickness rules', () =>
   assert.deepEqual(run.body.at(-1),{x:room.spawn.x,y:room.spawn.y});
 });
 
-test('camera scales with length and viewport', () => {
-  const zoom = calibratedProfile.camera.scaleForLength;
-  assert.ok(Math.abs(zoom(2,{width:1500,height:850}) - 92)<1e-10);
-  assert.ok(Math.abs(zoom(22,{width:1500,height:850}) - 69)<1e-10);
-  assert.ok(Math.abs(zoom(2,{width:3000,height:850}) - 184)<1e-10);
+test('camera follows Dalrae’s score range and viewport scaling', () => {
+  const zoom = calibratedProfile.camera.scaleForScore;
+  const viewport = calibratedProfile.camera.nominalViewport;
+  assert.ok(Math.abs(zoom(0,viewport) - 92)<1e-10);
+  assert.ok(Math.abs(zoom(100 / 1.5 * 5,viewport) - 80.5)<1e-10);
+  assert.ok(Math.abs(zoom(4_000,viewport) - 69)<1e-10);
+  assert.equal(zoom(4_000,viewport),zoom(100_000,viewport));
+  assert.ok(Math.abs(zoom(0,{width:3000,height:850}) - 184)<1e-10);
 });
 
 test('injected food, growth and turn rules leave calibrated runs unchanged',()=>{
