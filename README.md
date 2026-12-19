@@ -1,1 +1,5 @@
-[Play the v0.2.0 demo](https://soapsws.github.io/PLTrainer/)
+# PLTrainer
+
+[Play the v0.2.0 demo](https://soapsws.github.io/PLTrainer/) and open **Docs** from the map library for controls, game modes, the map editor, ScreenCam, and the Bot Guide.
+
+See the [calibration ledger](CALIBRATION.md) for the current boost model and the [physics reference](REFERENCE_PHYSICS.md#current-trainer-rules) for movement, growth, and collisions.

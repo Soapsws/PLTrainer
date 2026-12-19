@@ -27,10 +27,11 @@ to 1.5 at about 667 points. A run starts at the zoom for its starting score,
 then eases to the new target as score increases. Boostable surfaces require
 parallel travel and a perpendicular projection onto the edge.
 
-The default local turn delay is zero. Each accepted turn samples up to
-15 ms of jitter while keeping latency nonnegative. The queue enforces
-turn order, at least 30 ms between executed corners, and at least 0.04
-units between corners.
+The default configured player latency is zero. Player turns sample up to
+15 ms of jitter in either direction, limited so the latency stays
+nonnegative. Bots use zero added latency and no jitter. The shared queue
+enforces turn order, at least 30 ms between executed corners, and at
+least 0.04 units between corners.
 
 Bodies begin at the spawn point and grow along the path of the head.
 In normal play, the tail starts moving when the body reaches its target
