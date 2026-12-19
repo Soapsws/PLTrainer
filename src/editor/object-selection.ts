@@ -1,5 +1,5 @@
 import { contains, hotspotBounds, insideArena, maxHotspots, modeFor, timingBounds, type Hotspot, type Obstacle, type Point, type Rect, type RoomDefinition } from '../domain/model.ts';
-import { fitObstacle, obstacleBounds, obstacleContains, obstacleCorners, obstacleEpsilon, rectCenter, rotateAround } from '../domain/obstacles.ts';
+import { cardinalRotation, fitObstacle, obstacleBounds, obstacleContains, obstacleCorners, obstacleEpsilon, rectCenter, rotateAround } from '../domain/obstacles.ts';
 import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
 import { segmentRectFraction } from '../physics/geometry.ts';
 
@@ -85,7 +85,7 @@ export function rotateObjects(room:RoomDefinition,objects:MapObject[],pivot:Poin
     }
     const center = rotateAround(pivot,rectCenter(object.value),degrees);
     if (object.kind==='wall') {
-      const rotation = (((object.value.rotation ?? 0)+degrees)%360+360)%360;
+      const rotation = cardinalRotation((object.value.rotation ?? 0)+degrees);
       return {...object,value:{...object.value,x:center.x-object.value.width/2,y:center.y-object.value.height/2,rotation}};
     }
     const swap = Math.abs(degrees%180)===90;

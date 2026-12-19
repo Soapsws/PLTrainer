@@ -1,5 +1,5 @@
 import type { Colors } from '../rendering/colors.ts';
-import { obstacleBounds, obstacleContains, obstacleEpsilon } from './obstacles.ts';
+import { cardinalRotation, fitObstacle, obstacleBounds, obstacleContains, obstacleEpsilon } from './obstacles.ts';
 import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
@@ -103,6 +103,27 @@ function rect(v: any, label: string, arena?: {width:number;height:number}): asse
   if (arena && (v.x < 0 || v.y < 0 || v.x+v.width > arena.width || v.y+v.height > arena.height)) throw new Error(`${label}: outside arena`);
 }
 export function validateRoom(value: unknown): RoomDefinition {
+  return parseRoom(value,false);
+}
+
+export function readSavedRoomDefinition(value:unknown):RoomDefinition {
+  const room = parseRoom(value,true);
+  const protectedPoints = [room.spawn,...(room.trace?.slice(0,1) ?? []),...(room.food ?? []),
+    ...(room.passiveTargets ?? []).map(({loop})=>loop)];
+  room.obstacles = room.obstacles.map(obstacle=>{
+    const angle = obstacle.rotation ?? 0;
+    if (angle%90===0) return obstacle;
+    const rotation = cardinalRotation(angle);
+    const fitted = fitObstacle<Obstacle>({...obstacle,rotation},room.arena);
+    // A historical map may depend on diagonal geometry to fit or keep a spawn clear.
+    if (!fitted || protectedPoints.some(point=>obstacleContains(fitted,point))) return obstacle;
+    if (!rotation) delete fitted.rotation;
+    return fitted;
+  });
+  return room;
+}
+
+function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
   const v = value as any;
   if (!v || typeof v !== 'object' || v.schemaVersion !== 1) throw new Error('Unsupported or missing schemaVersion (expected 1)');
   if (typeof v.name !== 'string' || !v.name.trim() || v.name.length > 80) throw new Error('Name must contain 1–80 characters');
@@ -155,6 +176,7 @@ export function validateRoom(value: unknown): RoomDefinition {
       throw new Error(`${label}: snake thickness must be ${minSnakeThickness}–${maxSnakeThickness} world units`);
     }
     const angle = rotation===undefined ? 0 : ((rotation%360)+360)%360;
+    if (!allowLegacyRotation && angle%90!==0) throw new Error(`${label}: use a cardinal rotation (0°, 90°, 180°, or 270°).`);
     const result = {id,x,y,width,height,boostable,...(kind && {kind}),...(angle && {rotation:angle})};
     const bounds = obstacleBounds(result);
     if (![bounds.x,bounds.y,bounds.width,bounds.height].every(finite) ||

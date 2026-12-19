@@ -84,7 +84,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
           <li>Drag the round rotation handle on a wall, snake segment, Navigation goal, or group to rotate it in 90° steps. Groups rotate around their shared center. Use the square handles to resize a single object. Right-click a wall, snake segment, or hotspot to copy it, then right-click empty space to paste.</li>
           <li>In Tracer, use <strong>Draw trace</strong> to place cardinal corners or <strong>Play to Create Trace</strong> to record a route. Finish the recording with <kbd>Space</kbd> and choose <strong>Confirm</strong> to use it.</li>
           <li>In Survival, place hotspots and set warning and lethal durations in the inspector. Timing ranges let these durations vary between activations.</li>
-          <li><strong>Visual</strong> edits arena elements. <strong>JSON</strong> edits the whole map. Choose <strong>Apply JSON to draft</strong> after editing JSON, then <strong>Save map</strong> to keep your changes.</li>
+          <li><strong>Visual</strong> edits arena elements. <strong>JSON</strong> edits the whole map. Walls and snake segments use 0°, 90°, 180°, or 270°. Choose <strong>Apply JSON to draft</strong> after editing JSON, then <strong>Save map</strong> to keep your changes.</li>
         </ul>
       </section>
       <section>

@@ -112,10 +112,14 @@ test('three targets steer through the built-in course with walls and snake segme
   const run = createRun(room,undefined,jitter);
   const targets = run.passiveTargets!;
   assert.equal(targets.length,3);
-  advanceTo(run,4);
+  let rubbedWall = false;
+  for (let tick=1;tick<=200;tick++) {
+    advanceTo(run,tick*.02);
+    rubbedWall ||= targets.some(({snake})=>snake.activeBoost?.id==='upper-wall');
+  }
   assert.equal(run.result,null);
   assert.ok(targets.every(({snake})=>snake.time===run.time && snake.result===null && snake.distanceTravelled>5));
-  assert.ok(targets.some(({snake})=>snake.activeBoost?.id==='upper-wall'));
+  assert.ok(rubbedWall);
 });
 
 test('a target can evade another bot’s trail, and a collision does not stop surviving bots', () => {

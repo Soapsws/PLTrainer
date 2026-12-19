@@ -5,6 +5,10 @@ type ArenaSize = Pick<Rect,'width'|'height'>;
 
 export const obstacleEpsilon = 1e-12;
 
+export function cardinalRotation(degrees:number) {
+  return ((Math.round((degrees%360)/90)*90)%360+360)%360;
+}
+
 export function rectCenter(rect:Rect):Point {
   return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
 }

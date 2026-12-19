@@ -99,6 +99,33 @@ test('the obstacle course updates the original built-in layout and preserves cus
   assert.equal(installPrebuiltMaps({...library,rooms:[custom]},[map]).rooms[0],custom);
 });
 
+test('the published obstacle course loads with cardinal walls and snake segments on both fresh and existing installs', () => {
+  const map = prebuiltMaps.find(map=>map.id==='prebuilt:passive-target-practice')!;
+  assert.ok(map.definition.obstacles.every(wall=>(wall.rotation ?? 0)%90===0));
+  const previous = {...map.definition,obstacles:map.definition.obstacles.map(wall=>{
+    if (wall.id==='angled-wall') return {...wall,rotation:18};
+    if (wall.id==='angled-snake') return {...wall,rotation:35};
+    return wall;
+  })};
+  const storage = new Map<string,string>();
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:(key:string)=>storage.get(key) ?? null,
+    setItem:(key:string,value:string)=>storage.set(key,value),
+  }});
+  try {
+    const stock = installPrebuiltMaps({rooms:[],folders:[]},[map]);
+    saveLibrary({...stock,rooms:[{...stock.rooms[0],definition:previous,local:{lastDeath:null,starred:true}}]});
+    const updated = installPrebuiltMaps(loadLibrary(),[map]);
+    assert.deepEqual(updated.rooms[0].definition,map.definition);
+    assert.equal(updated.rooms[0].local.starred,true);
+    assert.equal(updated.rooms[0].folderId,stock.rooms[0].folderId);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis,'localStorage',descriptor);
+    else delete (globalThis as {localStorage?:Storage}).localStorage;
+  }
+});
+
 test('deletions survive both a browser reload and a library backup', () => {
   const seeded = installPrebuiltMaps({rooms:[],folders:[]});
   const deleted:MapLibrary = {...seeded,rooms:[],folders:[]};

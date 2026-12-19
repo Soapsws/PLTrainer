@@ -1,4 +1,4 @@
-import { modeFor, validateRoom, type Point, type StoredRoom } from '../domain/model.ts';
+import { modeFor, readSavedRoomDefinition, type Point, type StoredRoom } from '../domain/model.ts';
 import { readColorOverrides, type Colors } from '../rendering/colors.ts';
 import { readFolders, readInstalledPrebuiltMaps, type MapLibrary } from './folders.ts';
 import { readPersonalBest } from './personal-best.ts';
@@ -22,7 +22,7 @@ function readMap(value: unknown): StoredRoom {
     throw new Error('Missing map ID, definition, or saved state.');
   }
 
-  const definition = validateRoom(value.definition);
+  const definition = readSavedRoomDefinition(value.definition);
   const local = value.local as Record<string, unknown>;
   const personalBest = readPersonalBest(local.personalBest, modeFor(definition));
   if (local.personalBest !== undefined && !personalBest) {

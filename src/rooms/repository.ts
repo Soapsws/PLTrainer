@@ -1,4 +1,4 @@
-import { modeFor, newRoom, validateRoom, type StoredRoom } from '../domain/model.ts';
+import { modeFor, newRoom, readSavedRoomDefinition, validateRoom, type StoredRoom } from '../domain/model.ts';
 
 import { readFolders, readInstalledPrebuiltMaps, type MapLibrary } from './folders.ts';
 import { readPersonalBest } from './personal-best.ts';
@@ -31,7 +31,7 @@ export function loadLibrary(): MapLibrary {
         ? legacyStartingScore(room.local.config)
         : room.definition.startingScore;
       const latencyMs = room.definition?.latencyMs === undefined ? room.local.config?.latencyMs : room.definition.latencyMs;
-      const definition = validateRoom({...room.definition,startingScore,latencyMs});
+      const definition = readSavedRoomDefinition({...room.definition,startingScore,latencyMs});
       const mode = modeFor(definition);
       const colors = readColorOverrides(room.local.colors);
       // Older Tracer scores used a different matcher. Older records from the removed

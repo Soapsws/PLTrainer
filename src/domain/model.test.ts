@@ -1,6 +1,30 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {cloneRoom,defaultNavigationGoal,gameModes,modeFor,newRoom,roomJSON,switchRoomMode,validateRoom} from './model.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {cloneRoom,defaultNavigationGoal,gameModes,modeFor,newRoom,readSavedRoomDefinition,roomJSON,switchRoomMode,validateRoom} from './model.ts';
 test('room JSON strips unrelated fields and preserves fractional geometry',()=>{const source:any=newRoom();source.obstacles[0].x=14.125;source.runConfig={startingLength:99};source.obstacles[0].script='bad';const result=validateRoom(source);assert.equal(result.obstacles[0].x,14.125);assert.equal((result as any).runConfig,undefined);assert.equal((result.obstacles[0] as any).script,undefined);assert.deepEqual(validateRoom(JSON.parse(roomJSON(result))),result)});
 test('invalid import rejects without changing source',()=>{const source=newRoom(),before=JSON.stringify(source);source.obstacles[0].id=source.obstacles[1].id;assert.throws(()=>validateRoom(source),/unique/);assert.notEqual(JSON.stringify(source),before)});
+
+test('walls and snake segments accept only cardinal rotations in new map definitions',()=>{
+  const room = newRoom();
+  room.obstacles = [{...room.obstacles[0],rotation:18}];
+  assert.throws(()=>validateRoom(room),/cardinal rotation/);
+  room.obstacles[0] = {...room.obstacles[0],kind:'snake-segment',height:.1,rotation:35};
+  assert.throws(()=>validateRoom(room),/cardinal rotation/);
+  for (const degrees of [0,90,180,270,-90,450]) {
+    room.obstacles[0].rotation = degrees;
+    assert.equal(validateRoom(room).obstacles[0].rotation ?? 0,((degrees%360)+360)%360);
+  }
+});
+
+test('saved maps snap a legacy angle when the fit stays legal and preserve a map that needs manual repair',()=>{
+  const room = newRoom();
+  room.obstacles = [
+    {id:'clear',x:14,y:4,width:3,height:1,boostable:false,rotation:18},
+    {id:'near-spawn',x:4,y:13.8,width:4,height:.4,boostable:false,rotation:40},
+  ];
+  const saved = readSavedRoomDefinition(room);
+  assert.equal(saved.obstacles[0].rotation,undefined);
+  assert.equal(saved.obstacles[1].rotation,40);
+  assert.equal(room.obstacles[0].rotation,18);
+});
 
 test('legacy maps default to zero countdown and fractional seconds survive JSON and mode changes',()=>{
   const room = newRoom();
