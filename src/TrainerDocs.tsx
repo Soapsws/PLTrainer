@@ -94,6 +94,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
         <h3>Maps and backups</h3>
         <p>Star maps to pin them above unstarred maps in the same list. Use <strong>Move</strong> to place a map in a folder. Use <strong>New subfolder</strong> inside a folder, or change its parent in <strong>Folder settings</strong>. Removing a folder moves its maps and subfolders up one level.</p>
         <p>Share an individual map with <strong>JSON</strong> and bring it in with <strong>Import map</strong>.</p>
+        <p>Use <strong>Edit Description</strong> beside the map name in the editor. Saved descriptions open from the information icon in the map library.</p>
         <p>Select walls or snake segments in the editor to set their colors. Select several objects to change the colors they share in one edit. In <strong>Player settings</strong>, set <strong>Player layer</strong> to draw your line above or below obstacles.</p>
         <p>Your library is saved in this browser. <strong>Export library</strong> backs up maps, folders, personal bests, stars, and colors. Use <strong>Import library</strong> to restore or move the backup to another browser.</p>
       </section>

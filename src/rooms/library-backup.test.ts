@@ -20,12 +20,13 @@ function sampleMap(best: PersonalBest): StoredRoom {
   return map;
 }
 
-test('library backup restores every record type, settings, stars and effective colors in fresh storage', () => {
+test('library backup restores descriptions, records, settings, stars and colors in fresh storage', () => {
   const maps = [
     sampleMap({mode:'navigation'}),
     sampleMap({mode:'tracer',accuracy:98.75}),
     sampleMap({mode:'survival',seconds:21.5}),
   ];
+  maps[0].definition.description = 'Practice a tight first turn.\nThen take the inside line.';
   const {wall:_,...mapColors} = {...defaultColors,wallBorder:'#aa44ff'};
   const palette = {...defaultColors,...mapColors};
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

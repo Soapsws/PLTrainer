@@ -85,7 +85,9 @@ h4 { font-size: 13px; }
 .map-entry:hover, .map-entry:has(.room-row:focus-visible) { --corner-color: #8994a6; background-color: #25282e; }
 .map-entry.chosen:hover, .map-entry.chosen:has(.room-row:focus-visible) { --corner-color: var(--accent); background-color: #252e3e; }
 .map-entry:has(.room-row:focus-visible) { outline: 1px solid var(--accent); outline-offset: -1px; }
-.room-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: 12px; text-align: left; white-space: normal; width: 100%; padding-inline: 0 32px; }
+.map-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: 12px; padding: 6px 32px 6px 0; }
+.map-name-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.room-row { min-width: 0; padding: 0; text-align: left; white-space: normal; }
 .map-name { display: block; overflow-wrap: anywhere; font-weight: 600; }
 .map-mode { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
 .map-record { color: var(--muted); font-size: 13px; text-align: right; }
@@ -94,6 +96,11 @@ h4 { font-size: 13px; }
 .room-row:hover { background: transparent; }
 .room-row:focus-visible { outline: none; }
 .map-entry.chosen .room-row { color: var(--accent); }
+.map-description-button { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+.map-name-line .map-description-button { padding: 2px 4px; position: relative; z-index: 1; }
+.map-description-button:hover, .map-description-button:focus-visible { color: var(--accent); }
+.map-description-icon { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 50%; font: 600 12px/1 system-ui, sans-serif; }
+.map-description-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .map-star { position: absolute; z-index: 1; inset-block-start: 8px; inset-inline-end: 9px; padding: 0; width: 28px; height: 30px; font-size: 19px; line-height: 1; color: var(--muted); }
 .map-star[aria-pressed="true"] { color: #f6c874; }
 .map-actions { gap: 4px; margin-top: 4px; }

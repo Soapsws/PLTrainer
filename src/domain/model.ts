@@ -30,7 +30,7 @@ export function timingBounds(timing:HotspotTiming):TimingBounds {
   return typeof timing==='number' ? {min:timing,max:timing} : timing;
 }
 export type PassiveTarget = {loop:Rect; startingScore:number};
-export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; playerLayer?:PlayerLayer; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; passiveTargets?:PassiveTarget[] };
+export type RoomDefinition = { schemaVersion: 1; name: string; description?: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; playerLayer?:PlayerLayer; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; passiveTargets?:PassiveTarget[] };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
   | {mode:'tracer'; accuracy:number; scoringVersion?:number}
@@ -145,6 +145,8 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
   const v = value as any;
   if (!v || typeof v !== 'object' || v.schemaVersion !== 1) throw new Error('Unsupported or missing schemaVersion (expected 1)');
   if (typeof v.name !== 'string' || !v.name.trim() || v.name.length > 80) throw new Error('Name must contain 1–80 characters');
+  if (v.description!==undefined && typeof v.description!=='string') throw new Error('Map description must be text.');
+  const description = v.description?.trim();
   const countdown = validateCountdown(v.countdown);
   const startingScore = validateStartingScore(v.startingScore);
   const latencyMs = validateLatency(v.latencyMs);
@@ -266,6 +268,7 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
   return {
     schemaVersion: 1,
     name: v.name,
+    ...(description && {description}),
     countdown,
     startingScore,
     latencyMs,

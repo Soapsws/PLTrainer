@@ -49,9 +49,9 @@ test('each mode records its own result and keeps the better attempt',()=>{
   assert.equal(bestAfterRun(undefined,recording),undefined);
 });
 
-test('verification belongs to the course geometry and survives a rename or countdown change',()=>{
+test('verification survives changes to map text and countdown',()=>{
   const map = validateRoom({...room,goal:{x:7,y:13,width:2,height:2}});
-  assert.ok(sameCourse(map,validateRoom({...map,name:'Renamed',countdown:2,mode:'navigation'})));
+  assert.ok(sameCourse(map,validateRoom({...map,name:'Renamed',description:'Stay clear of the walls.',countdown:2,mode:'navigation'})));
   assert.equal(sameCourse(map,validateRoom({...map,startingScore:500})),false);
   assert.equal(sameCourse(map,validateRoom({...map,latencyMs:50})),false);
   assert.equal(sameCourse(map,validateRoom({...map,speedMultiplier:.75})),false);

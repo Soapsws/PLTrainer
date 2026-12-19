@@ -2,6 +2,14 @@ import test from 'node:test';import assert from 'node:assert/strict';import {clo
 test('room JSON strips unrelated fields and preserves fractional geometry',()=>{const source:any=newRoom();source.obstacles[0].x=14.125;source.runConfig={startingLength:99};source.obstacles[0].script='bad';const result=validateRoom(source);assert.equal(result.obstacles[0].x,14.125);assert.equal((result as any).runConfig,undefined);assert.equal((result.obstacles[0] as any).script,undefined);assert.deepEqual(validateRoom(JSON.parse(roomJSON(result))),result)});
 test('invalid import rejects without changing source',()=>{const source=newRoom(),before=JSON.stringify(source);source.obstacles[0].id=source.obstacles[1].id;assert.throws(()=>validateRoom(source),/unique/);assert.notEqual(JSON.stringify(source),before)});
 
+test('optional map descriptions preserve paragraphs in JSON',()=>{
+  const map = validateRoom({...newRoom(),description:'  Practice wall turns.\n\nTry the narrow exit.  '});
+  assert.equal(map.description,'Practice wall turns.\n\nTry the narrow exit.');
+  assert.deepEqual(readSavedRoomDefinition(JSON.parse(roomJSON(map))),map);
+  assert.equal(validateRoom({...map,description:' \n '}).description,undefined);
+  assert.throws(()=>validateRoom({...map,description:8}),/Map description must be text/);
+});
+
 test('walls and snake segments accept only cardinal rotations in new map definitions',()=>{
   const room = newRoom();
   room.obstacles = [{...room.obstacles[0],rotation:18}];

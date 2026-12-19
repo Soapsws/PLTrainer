@@ -3,6 +3,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}
 import {flushSync} from 'react-dom';
 import { version } from '../package.json';
 import { TrainerDocs } from './TrainerDocs.tsx';
+import { MapDescriptionButton, MapDescriptionDialog } from './MapDescription.tsx';
 import { ScreenCamDialog } from './ScreenCamDialog.tsx';
 import { capturePNG,loadScreenCamSettings,saveScreenCamSettings } from './rendering/screen-cam.ts';
 import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
@@ -621,6 +622,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const json = jsonOverride ?? draftJSON;
   const [nameEdit,setNameEdit] = useState<string|null>(null);
   const [showPlayerSettings,setShowPlayerSettings] = useState(false);
+  const [showDescription,setShowDescription] = useState(false);
   const [error,setError] = useState('');
   const drag = useRef<EditorDrag|null>(null);
   const gesture = useRef<symbol|undefined>(undefined);
@@ -1210,6 +1212,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             if (event.key==='Enter') event.currentTarget.blur();
           }}/>}
       </h1>
+      <MapDescriptionButton name={draft.name} editing disabled={unappliedJSON} onOpen={()=>setShowDescription(true)}/>
       <label className="editor-toolbar-field">Gamemode<select value={gameMode} disabled={unappliedJSON} onChange={event=>{
         const selectedMode = event.currentTarget.value as GameMode;
         if (selectedMode!==gameMode) setPendingMode({mode:selectedMode});
@@ -1342,6 +1345,14 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     </div>
     {pendingMode && <ModeChangeDialog draft={draft} next={pendingMode.mode}
       onCancel={()=>setPendingMode(null)} onConfirm={confirmModeChange}/>}
+    {showDescription && <MapDescriptionDialog name={draft.name} description={draft.description}
+      onClose={()=>setShowDescription(false)} onSave={description=>{
+        change(room=>{
+          if (description) room.description = description;
+          else delete room.description;
+        });
+        setShowDescription(false);
+      }}/>}
     {showPlayerSettings && <PlayerSettingsDialog definition={draft} onClose={()=>setShowPlayerSettings(false)}
       onSave={settings=>{
         change(room=>{Object.assign(room,settings)});
@@ -1445,7 +1456,7 @@ function loadInitialLibrary():MapLibrary {
   return installed;
 }
 
-function App(){const[library,setLibrary]=useState(loadInitialLibrary),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const {rooms,folders} = library;
+function App(){const[library,setLibrary]=useState(loadInitialLibrary),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'description'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const {rooms,folders} = library;
 const [folderDialog,setFolderDialog] = useState<FolderAction|null>(null);
 const [docsOpen,setDocsOpen] = useState(false);
 const [screenCamOpen,setScreenCamOpen] = useState(false);
@@ -1744,7 +1755,7 @@ useEffect(()=>{
   return ()=>window.removeEventListener('keydown',key);
 },[playing,modal,run,recording,chosen,screen]);
 const importRoom=(text:string)=>{try{const r=makeStored(validateRoom(JSON.parse(text))),next=[...rooms,r];if(save(next)){setSelectedId(r.id);setModal(null);setImportText('');setMessage('Map imported')}}catch(e){setMessage((e as Error).message)}};const actionMap = rooms.find(map=>map.id===actionMapId);
-const openMapDialog = (map:StoredRoom, kind:'json'|'delete'|'settings') => {
+const openMapDialog = (map:StoredRoom, kind:'json'|'delete'|'description'|'settings') => {
   setActionMapId(map.id);
   setModal(kind);
 };
@@ -1799,14 +1810,18 @@ const importLibrary = (backup:MapLibrary) => {
 const renderMap = (map:StoredRoom) => {
   const best = personalBestSummary(map);
   return <li key={map.id} className={'map-entry '+(chosen?.id===map.id?'chosen':'')}>
-    <button type="button" className="room-row" aria-pressed={chosen?.id===map.id}
-      onClick={()=>setSelectedId(map.id)}>
-      <span className="map-row-title">
-        <span className="map-name">{map.definition.name}</span>
+    <div className="map-row">
+      <div className="map-row-title">
+        <div className="map-name-line">
+          <button type="button" className="room-row" aria-pressed={chosen?.id===map.id}
+            onClick={()=>setSelectedId(map.id)}><span className="map-name">{map.definition.name}</span></button>
+          {map.definition.description && <MapDescriptionButton name={map.definition.name}
+            onOpen={()=>openMapDialog(map,'description')}/>}
+        </div>
         <span className="map-mode">{gameModeNames[modeFor(map.definition)]}</span>
-      </span>
+      </div>
       {best && <span className="map-record">{best.label!=='Verification' && <>{best.label} </>}<strong>{best.value}</strong></span>}
-    </button>
+    </div>
     <button type="button" className="map-star" aria-label={`Star ${map.definition.name}`}
       aria-pressed={map.local.starred === true} title={map.local.starred ? 'Unstar map' : 'Star map'}
       onClick={()=>{
@@ -1879,7 +1894,11 @@ return <>
     <main className="home-main">
       {chosen ? <>
         <header className="map-preview-header">
-          <h1>{chosen.definition.name}</h1>
+          <div className="map-name-line">
+            <h1>{chosen.definition.name}</h1>
+            {chosen.definition.description && <MapDescriptionButton name={chosen.definition.name}
+              onOpen={()=>openMapDialog(chosen,'description')}/>}
+          </div>
           <dl className="map-details">
             <div><dt>Gamemode</dt><dd>{gameModeNames[modeFor(chosen.definition)]}</dd></div>
             {arenaDimensions && <div><dt>Arena size</dt>
@@ -1927,6 +1946,8 @@ return <>
   {actionMap && (modal==='json' || modal==='delete') &&
     <MapDialog key={`${modal}:${actionMap.id}`} map={actionMap} kind={modal}
       onClose={closeMapDialog} onDelete={()=>deleteMap(actionMap)} onDownload={()=>download(actionMap)}/>}
+  {actionMap && modal==='description' &&
+    <MapDescriptionDialog name={actionMap.definition.name} description={actionMap.definition.description} onClose={closeMapDialog}/>}
   {actionMap && modal==='settings' && <PlayerSettingsDialog key={actionMap.id} definition={actionMap.definition}
     hasPersonalBest={Boolean(actionMap.local.personalBest)} onClose={closeMapDialog} onSave={settings=>{
       if (saveDefinition(actionMap,validateRoom({...actionMap.definition,...settings}))) {
