@@ -12,6 +12,7 @@ import { paintGoal, paintMode, paintTraceRecording, type EditorOverlay } from '.
 export type SnakeDisplayMode = 'snake' | 'both' | 'xray';
 
 export type Transform={scale:number;ox:number;oy:number};
+const targetColor = '#ff9b72';
 
 function drawHead(ctx: CanvasRenderingContext2D, body: readonly Point[], width: number) {
   ctx.fillStyle = '#ffffff';
@@ -159,53 +160,34 @@ if (!run && (!tracer || appearance?.editor)) {
   ctx.lineTo(spawn.x+heading.x*.9,spawn.y+heading.y*.9);
   ctx.stroke();
 }
+if (!run && room.passiveTarget) {
+  const {x,y} = room.passiveTarget.loop;
+  ctx.fillStyle = targetColor;
+  ctx.beginPath();
+  ctx.arc(x,y,Math.max(.14,4*modePixel),0,Math.PI*2);
+  ctx.fill();
+}
 if (run) {
-  const centerline = new Path2D();
-  centerline.moveTo(run.head.x, run.head.y);
-  for (let i = 1; i < run.body.length; i++) {
-    centerline.lineTo(run.body[i].x, run.body[i].y);
-  }
-  ctx.lineJoin = 'round';
-  // Score sets the width immediately. The visible path may still be growing.
+  const target = run.passiveTarget?.snake;
   const width = run.profile.growth.thicknessForLength(run.bodyState.targetLength);
-  if (appearance?.displayMode !== 'xray') {
-    ctx.strokeStyle = colors.body;
-    ctx.lineCap = 'round';
-    ctx.lineWidth = width;
-    ctx.stroke(centerline);
-    drawHead(ctx, run.body, width);
+  const targetWidth = target?.profile.growth.thicknessForLength(target.bodyState.targetLength);
+  const displayMode = appearance?.displayMode ?? 'snake';
+  const dpr = appearance?.devicePixelRatio ?? 1;
+  if (target && targetWidth!==undefined) {
+    paintSnake(ctx,target,t,targetWidth,displayMode,dpr,colors.wallBorder,targetColor,targetColor,'#fff0e2',
+      {width,color:colors.body});
   }
-  paintBoostEffect(ctx,run,modePixel,width,colors.wallBorder,colors.body);
-  if (appearance && appearance.displayMode !== 'snake') {
-    ctx.strokeStyle = colors.tracer;
-    ctx.lineWidth = (appearance.displayMode === 'both' ? 1.5 : 1) / t.scale;
-    ctx.lineCap = 'butt';
-    ctx.stroke(centerline);
-
-    const pixel = appearance.devicePixelRatio / t.scale;
-    const tip = frontOfCenterline(run.head, run.body, 6 * pixel);
-    ctx.save();
-    ctx.strokeStyle = colors.tracerHead;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 3 * pixel;
-    ctx.lineCap = 'round';
-    ctx.shadowColor = colors.tracerHead;
-    ctx.shadowBlur = 4 * appearance.devicePixelRatio;
-    ctx.stroke(tip);
-    ctx.restore();
-
-    ctx.strokeStyle = colors.tracerHead;
-    ctx.stroke(tip);
-  }
+  paintSnake(ctx,run,t,width,displayMode,dpr,colors.wallBorder,colors.body,colors.tracer,colors.tracerHead,
+    targetWidth===undefined ? undefined : {width:targetWidth,color:targetColor});
 
   paintFoodPull(ctx,run);
   if (traceReview) paintMode(ctx,room,run,modePixel,colors,appearance?.editor);
   if (run.recordedPath) paintTraceRecording(ctx,run,modePixel,colors.traveledPath);
 
-  if (run.result?.kind === 'death') {
-    const {x,y} = run.result.position;
-    const pixel = (appearance?.devicePixelRatio ?? 1) / t.scale;
-    const radius = 5 * pixel;
+  const crash = run.result?.kind === 'death' ? run.result : target?.result;
+  if (crash?.kind === 'death') {
+    const {x,y} = crash.position;
+    const radius = 5 * modePixel;
     ctx.save();
     ctx.globalAlpha = 0.68;
     ctx.beginPath();
@@ -214,10 +196,10 @@ if (run) {
     ctx.moveTo(x+radius,y-radius);
     ctx.lineTo(x-radius,y+radius);
     ctx.lineCap = 'round';
-    ctx.lineWidth = 2.75 * pixel;
+    ctx.lineWidth = 2.75 * modePixel;
     ctx.strokeStyle = '#0a131a';
     ctx.stroke();
-    ctx.lineWidth = 1.5 * pixel;
+    ctx.lineWidth = 1.5 * modePixel;
     ctx.strokeStyle = '#ff6e7a';
     ctx.stroke();
     ctx.restore();
@@ -230,3 +212,43 @@ if (handlePixelSize && rotation?.rotationBounds) {
   paintRotationWidget(ctx,rotation.rotationDrag ?? rotationWidget(rotation.rotationBounds,viewport,pixel),pixel);
 }
 ctx.restore();}
+
+function paintSnake(ctx:CanvasRenderingContext2D,run:SimulationState,t:Transform,width:number,displayMode:SnakeDisplayMode,
+  dpr:number,wallColor:string,bodyColor:string,tracerColor:string,headColor:string,opponent?:{width:number;color:string}) {
+  const centerline = new Path2D();
+  centerline.moveTo(run.head.x, run.head.y);
+  for (let i = 1; i < run.body.length; i++) {
+    centerline.lineTo(run.body[i].x, run.body[i].y);
+  }
+  ctx.lineJoin = 'round';
+  if (displayMode !== 'xray') {
+    ctx.strokeStyle = bodyColor;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = width;
+    ctx.stroke(centerline);
+    drawHead(ctx, run.body, width);
+  }
+  paintBoostEffect(ctx,run,dpr/t.scale,width,wallColor,bodyColor,opponent);
+  if (displayMode !== 'snake') {
+    ctx.strokeStyle = tracerColor;
+    ctx.lineWidth = (displayMode === 'both' ? 1.5 : 1) / t.scale;
+    ctx.lineCap = 'butt';
+    ctx.stroke(centerline);
+
+    const pixel = dpr / t.scale;
+    const tip = frontOfCenterline(run.head, run.body, 6 * pixel);
+    ctx.save();
+    ctx.strokeStyle = headColor;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 3 * pixel;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = headColor;
+    ctx.shadowBlur = 4*dpr;
+    ctx.stroke(tip);
+    ctx.restore();
+
+    ctx.strokeStyle = headColor;
+    ctx.stroke(tip);
+  }
+
+}

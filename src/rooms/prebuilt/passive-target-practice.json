@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "name": "Passive Target Practice",
+  "mode": "freestyle",
+  "countdown": 3,
+  "startingScore": 400,
+  "arena": {"width": 24, "height": 18},
+  "spawn": {"x": 4, "y": 8, "direction": "right"},
+  "obstacles": [],
+  "goal": null,
+  "passiveTarget": {"loop": {"x": 8, "y": 5, "width": 8, "height": 7}, "startingScore": 400}
+}

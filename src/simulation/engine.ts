@@ -1,11 +1,13 @@
 import {cloneRoom, directionBetween, modeFor, roomGoal, validateLatency, validateRoom, validateSpeedMultiplier, validateStartingScore, vector, type GameMode, type Direction, type Point, type RoomDefinition} from '../domain/model.ts';
 import { obstacleContains } from '../domain/obstacles.ts';
 import {calibratedProfile} from '../physics/calibrated-profile.ts';
-import type {BoostSource, Hit, PhysicsProfile} from '../physics/profile.ts';
+import type {BoostSource, Hit, Motion, PhysicsProfile} from '../physics/profile.ts';
+import {firstSnakeContact} from '../physics/geometry.ts';
 import type {RubbingState} from '../physics/calibrated-rubbing.ts';
 import {createBodyState, updateFoodTick} from './body-state.ts';
 import { advanceHotspotSchedule, createHotspotSchedule, hotspotContact, hotspotPhase, type HotspotSchedule } from './modes.ts';
 import { sampleTrace, recordTracePoint, startTrace, type TraceRun } from './trace-scoring.ts';
+import {passiveTargetDecisionInterval, passiveTargetTurn} from './passive-target.ts';
 export type RunResult = { kind:'death'|'completed'; elapsed:number; position:Point; detail:string };
 type DirectionEvent = {kind:'direction'; arrivalTime:number; direction:Direction};
 type InputEvent = {time:number; order:number} & (DirectionEvent | {kind:'boost'; held:boolean});
@@ -21,13 +23,15 @@ export type SimulationState = {
   sampleTurnJitter:SampleTurnJitter;
   bodyState: ReturnType<typeof createBodyState>;nextFoodTick: number;
   rubbing:RubbingState|null;nextRubbingTick:number;
+  passiveTarget?: {snake:SimulationState; nextDecision:number};
+  isBot?:true;
 };
 const EPSILON = 1e-10;
 const copy=(p:Point):Point=>({x:p.x,y:p.y});
 function trim(body:Point[],length:number) { let remaining=length; for(let i=0;i<body.length-1;i++){const a=body[i],b=body[i+1],d=Math.hypot(a.x-b.x,a.y-b.y); if(d>=remaining){ const t=d ? remaining/d : 0; body.splice(i+1,body.length-i-1,{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});return;} remaining-=d; } }
-export function findBoostSurface(s:SimulationState, distance=s.profile.boost.distance):BoostSource|null {
+export function findBoostSurface(s:SimulationState,distance=s.profile.boost.distance,opponent=s.passiveTarget?.snake):BoostSource|null {
   const p=s.profile.boost;
-  return p.sourceAt(s.head,s.direction,s.room.arena,s.room.obstacles,distance,p.boundaryBoostable,p.cornerEligible);
+  return p.sourceAt(s.head,s.direction,s.room.arena,s.room.obstacles,distance,p.boundaryBoostable,p.cornerEligible,opponent?.body);
 }
 
 function validateSpawn(room:RoomDefinition, head:Point) {
@@ -67,11 +71,20 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
     rubbing:profile.rubbing ? {charge:0,speed:profile.movement.baseSpeed,targetSpeed:profile.movement.baseSpeed} : null,
     nextRubbingTick:profile.rubbing?.intervalSeconds??Infinity,
   };
+  if (snapshot.passiveTarget) {
+    const {loop,startingScore} = snapshot.passiveTarget;
+    const targetRoom:RoomDefinition = {...snapshot,passiveTarget:undefined,food:undefined,latencyMs:0,startingScore,
+      spawn:{x:loop.x,y:loop.y,direction:'right'}};
+    const snake = createRun(targetRoom,profile,sampleJitter);
+    snake.isBot = true;
+    s.passiveTarget = {snake,nextDecision:0};
+    snake.activeBoost = findBoostSurface(snake,profile.boost.distance,s);
+  }
   s.activeBoost=findBoostSurface(s);
   return s;
 }
 export function createTraceRecording(draft:RoomDefinition,sampleJitter?:SampleTurnJitter):SimulationState {
-  const room = validateRoom({...draft,mode:'freestyle',countdown:3});
+  const room = validateRoom({...draft,mode:'freestyle',countdown:3,passiveTarget:undefined});
   const run = createRun(room,undefined,sampleJitter);
   run.recordedPath = [copy(run.head)];
   return run;
@@ -103,6 +116,7 @@ export function queueDirection(s:SimulationState,direction:Direction,arrivalSeco
 }
 
 export function queueManualBoost(s:SimulationState,held:boolean,arrivalSeconds:number) {
+  if (s.isBot) return;
   queueInput(s,arrivalSeconds,{kind:'boost',held});
 }
 
@@ -135,47 +149,48 @@ function predictTurn(s:SimulationState,event:DirectionEvent & {time:number}){
   s.turns.push({ direction: next, inputAt: event.arrivalTime, distance: Math.max(predictedDistance,previousDistance + timing.minimumTurnDistance) });
   s.lastInputAt = event.time;
 }
-function step(s:SimulationState,dt:number,turnDistance:number){
-  const p = s.profile;
-  // Split the swept movement at the corner, leaving the rest of this frame
-  // for motion in the new direction. A later keypress never rewrites this path.
-  const distanceToTurn = turnDistance - s.distanceTravelled;
-  if (distanceToTurn < s.speed * dt) dt = distanceToTurn / s.speed;
+function motionFor(s:SimulationState,dt:number):Motion {
   const v=vector[s.direction],from=copy(s.head);
-  const distance = s.speed * dt;
-  const to={x:from.x+v.x*distance,y:from.y+v.y*distance};
-  const recording = s.recordedPath!==null;
-  const tailTravelAfter = (distance:number) => recording ? 0 : p.growth.tailTravelAfter(s.bodyState,distance);
+  return {from,to:{x:from.x+v.x*s.speed*dt,y:from.y+v.y*s.speed*dt}};
+}
+
+function plannedTailTravel(s:SimulationState,distance:number) {
+  return s.recordedPath ? 0 : s.profile.growth.tailTravelAfter(s.bodyState,distance);
+}
+
+function firstHit(s:SimulationState,motion:Motion,dt:number) {
   const goal = s.trace?.endpoint ?? (s.mode === 'navigation' ? s.room.goal : null);
-  let hit = p.collision.firstCollision({from,to},s.room.arena,s.room.obstacles,goal,s.body,tailTravelAfter);
+  let hit = s.profile.collision.firstCollision(motion,s.room.arena,s.room.obstacles,goal,s.body,distance=>plannedTailTravel(s,distance));
   for (const schedule of s.hotspots) {
     if (hotspotPhase(schedule,s.time).kind !== 'active') continue;
-    const fraction = hotspotContact(from,to,schedule.spot);
+    const fraction = hotspotContact(motion.from,motion.to,schedule.spot);
     if (fraction !== null && (!hit || fraction <= hit.fraction) &&
         hotspotPhase(schedule,s.time + dt * fraction).kind === 'active') {
       hit = {fraction,kind:'death',detail:'hotspot'} satisfies Hit;
     }
   }
-  const f=hit?.fraction??1;
+  return hit;
+}
+
+function moveSnake(s:SimulationState,{from,to}:Motion,dt:number,f:number,hit:Hit|null) {
   s.head={x:from.x+(to.x-from.x)*f,y:from.y+(to.y-from.y)*f};
   s.body[0]=copy(s.head);
-  const travelled = distance*f;
-  const tailMoved = tailTravelAfter(travelled)>0;
-  s.bodyState.visualLength = recording
+  const travelled = s.speed*dt*f;
+  const tailMoved = plannedTailTravel(s,travelled)>0;
+  s.bodyState.visualLength = s.recordedPath
     ? s.bodyState.visualLength+travelled
-    : p.growth.lengthAfterTravel(s.bodyState,travelled);
+    : s.profile.growth.lengthAfterTravel(s.bodyState,travelled);
   if (tailMoved) trim(s.body,s.bodyState.visualLength);
   s.time+=dt*f;
   if (s.trace) sampleTrace(s.trace,from,s.head,s.distanceTravelled,travelled);
   s.distanceTravelled+=travelled;
-  s.activeBoost=hit?null:findBoostSurface(s);
   if(hit)s.result={kind:hit.kind,elapsed:s.time,position:copy(s.head),detail:hit.detail};
   if (s.result) {
     s.manualBoost = false;
     recordHead(s);
   }
 }
-function applyTurn(s:SimulationState,turn:PredictedTurn){
+function applyTurn(s:SimulationState,turn:PredictedTurn,opponent?:SimulationState){
   const next = turn.direction;
   s.speed=s.profile.timing.retainSpeedOnTurn(s.speed,s.direction,next);
   s.direction=next;
@@ -184,10 +199,10 @@ function applyTurn(s:SimulationState,turn:PredictedTurn){
   s.lastTurnAt=s.time;
   s.lastTurnInputAt=turn.inputAt;
   s.lastTurnDistance=s.distanceTravelled;
-  s.activeBoost=findBoostSurface(s);
+  s.activeBoost=findBoostSurface(s,s.profile.boost.distance,opponent);
 }
-export function advanceTo(s:SimulationState,targetSeconds:number){
-  if(!Number.isFinite(targetSeconds)||targetSeconds<s.time)return;
+
+function nextMove(s:SimulationState,targetSeconds:number,opponent?:SimulationState):number {
   while(!s.result){
     let hotspotBoundary = Infinity;
     for (const schedule of s.hotspots) {
@@ -198,7 +213,7 @@ export function advanceTo(s:SimulationState,targetSeconds:number){
         s.activeBoost = null;
         s.manualBoost = false;
         s.result={kind:'death',elapsed:s.time,position:copy(s.head),detail:'hotspot'};
-        return;
+        return 0;
       }
     }
     const event=s.pending[0];
@@ -218,7 +233,7 @@ export function advanceTo(s:SimulationState,targetSeconds:number){
     const earliestDistance=turn?Math.max(turn.distance,s.lastTurnAt===null?-Infinity:s.lastTurnDistance+timing.minimumTurnDistance):Infinity;
     if(turn && s.time>=earliestTime-EPSILON && s.distanceTravelled>=earliestDistance-EPSILON){
       s.turns.shift();
-      applyTurn(s,turn);
+      applyTurn(s,turn,opponent);
       continue;
     }
 
@@ -238,6 +253,63 @@ export function advanceTo(s:SimulationState,targetSeconds:number){
     if(s.time>=targetSeconds-EPSILON)break;
     const turnTimePending=s.time<earliestTime-EPSILON;
     const boundary=Math.min(targetSeconds,event?.time??Infinity,s.nextFoodTick,s.nextRubbingTick,hotspotBoundary,turnTimePending?earliestTime:Infinity);
-    step(s,Math.min(1/240,boundary-s.time),turnTimePending?Infinity:earliestDistance);
+    const distanceToTurn = turnTimePending ? Infinity : earliestDistance-s.distanceTravelled;
+    return Math.min(1/240,boundary-s.time,distanceToTurn/s.speed);
+  }
+  return 0;
+}
+
+function advanceAgainstTarget(player:SimulationState,targetSeconds:number) {
+  const target = player.passiveTarget!;
+  const bot = target.snake;
+  const loop = player.room.passiveTarget!.loop;
+  while (!player.result && !bot.result) {
+    if (target.nextDecision<=player.time+EPSILON) {
+      target.nextDecision += passiveTargetDecisionInterval;
+      if (!bot.pending.length && !bot.turns.length) {
+        const turn = passiveTargetTurn(bot.head,bot.direction,loop);
+        if (turn) queueDirection(bot,turn,bot.time);
+      }
+    }
+    const boundary = Math.min(targetSeconds,target.nextDecision);
+    const dt = Math.min(nextMove(player,boundary,bot),nextMove(bot,boundary,player));
+    if (dt<=0) break;
+    const playerMotion = motionFor(player,dt), botMotion = motionFor(bot,dt);
+    const collision = (snake:SimulationState,motion:Motion,other:SimulationState,otherMotion:Motion) => {
+      const terrain = firstHit(snake,motion,dt);
+      const body = firstSnakeContact(motion,otherMotion,other.body,other.bodyState.visualLength,
+        fraction=>plannedTailTravel(other,other.speed*dt*fraction));
+      return body && (!terrain || body.fraction<terrain.fraction) ? body : terrain;
+    };
+    const playerHit = collision(player,playerMotion,bot,botMotion), botHit = collision(bot,botMotion,player,playerMotion);
+    const fraction = Math.min(playerHit?.fraction ?? 1,botHit?.fraction ?? 1);
+    const playerCollision = playerHit && playerHit.fraction<=fraction+EPSILON ? playerHit : null;
+    const targetCollision = botHit && botHit.fraction<=fraction+EPSILON ? botHit : null;
+    moveSnake(player,playerMotion,dt,fraction,playerCollision);
+    moveSnake(bot,botMotion,dt,fraction,targetCollision);
+    if (targetCollision && !playerCollision) {
+      player.result = {kind:'completed',elapsed:player.time,position:copy(player.head),
+        detail:targetCollision.detail==='opponent' ? 'target-cut-off' : 'target-crashed'};
+    }
+    const ended = Boolean(player.result);
+    player.activeBoost = ended ? null : findBoostSurface(player);
+    bot.activeBoost = ended ? null : findBoostSurface(bot,bot.profile.boost.distance,player);
+    if (ended) player.manualBoost = false;
+  }
+}
+
+export function advanceTo(s:SimulationState,targetSeconds:number){
+  if(!Number.isFinite(targetSeconds)||targetSeconds<s.time)return;
+  if (s.passiveTarget) {
+    advanceAgainstTarget(s,targetSeconds);
+    return;
+  }
+  while (!s.result) {
+    const dt = nextMove(s,targetSeconds);
+    if (dt<=0) break;
+    const motion = motionFor(s,dt);
+    const hit = firstHit(s,motion,dt);
+    moveSnake(s,motion,dt,hit?.fraction ?? 1,hit);
+    s.activeBoost = hit ? null : findBoostSurface(s);
   }
 }

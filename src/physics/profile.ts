@@ -3,7 +3,7 @@ import type { RubbingState } from './calibrated-rubbing.ts';
 
 export type Motion = { from: Point; to: Point };
 export type Hit = { fraction: number; kind: 'death' | 'completed'; detail: string };
-export type BoostSource = { kind: 'obstacle' | 'boundary'; id: string; point: Point; distance: number };
+export type BoostSource = { kind: 'obstacle' | 'boundary' | 'snake'; id: string; point: Point; distance: number };
 export type CornerEligibility = (head:Point, start:Point, end:Point, heading:Direction)=>boolean;
 export type Viewport = {width:number;height:number};
 export type FoodVelocity = {speed:number;foodSpeed:number};
@@ -19,7 +19,7 @@ export type PhysicsProfile = {
     distance:number;
     boundaryBoostable:boolean;
     cornerEligible:CornerEligibility;
-    sourceAt:(head:Point,heading:Direction,arena:{width:number;height:number},obstacles:Obstacle[],distance:number,boundaryBoostable:boolean,cornerEligible:CornerEligibility)=>BoostSource|null;
+    sourceAt:(head:Point,heading:Direction,arena:{width:number;height:number},obstacles:Obstacle[],distance:number,boundaryBoostable:boolean,cornerEligible:CornerEligibility,opponentBody?:readonly Point[])=>BoostSource|null;
   };
   growth: {
     lengthForScore:(score:number)=>number;

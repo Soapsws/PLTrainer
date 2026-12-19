@@ -69,9 +69,59 @@ export function firstCollision(m:Motion,arena:{width:number;height:number},obsta
   return hit;
 }
 
-// Room edges stand in for other snakes in solo practice. The profile
+export function firstSnakeContact(motion:Motion,opponent:Motion,body:readonly Point[],length:number,
+  tailTravelAfter:(fraction:number)=>number):Hit|null {
+  const dx = motion.to.x-motion.from.x, dy = motion.to.y-motion.from.y;
+  const ox = opponent.to.x-opponent.from.x, oy = opponent.to.y-opponent.from.y;
+  const gapX = opponent.from.x-motion.from.x, gapY = opponent.from.y-motion.from.y;
+  const relativeX = dx-ox, relativeY = dy-oy;
+  const epsilon = 1e-10;
+  let first = Infinity;
+  // Solve for a simultaneous meeting of the two heads, including collinear motion.
+  const relative = Math.abs(relativeX)>=Math.abs(relativeY) ? relativeX : relativeY;
+  const gap = Math.abs(relativeX)>=Math.abs(relativeY) ? gapX : gapY;
+  const meeting = Math.abs(relative)>epsilon ? gap/relative : 0;
+  if (meeting>=0 && meeting<=1 && Math.abs(relativeX*meeting-gapX)<=epsilon &&
+      Math.abs(relativeY*meeting-gapY)<=epsilon) first = meeting;
+
+  const newTrail = segmentIntersectionFraction(motion.from,motion.to,opponent.from,opponent.to);
+  if (newTrail!==null && (gapX-dx*newTrail)**2+(gapY-dy*newTrail)**2 <=
+      (Math.hypot(ox,oy)*newTrail+epsilon)**2) first = Math.min(first,newTrail);
+
+  let pathDistance = 0;
+  for (let i=1;i<body.length;i++) {
+    const a = body[i-1], b = body[i];
+    const segmentLength = Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
+    if (!segmentLength) continue;
+    const entry = segmentIntersectionFraction(motion.from,motion.to,a,b);
+    if (entry!==null && entry<first) {
+      const remaining = (fraction:number) => length-tailTravelAfter(fraction)-pathDistance-
+        Math.abs(motion.from.x+dx*fraction-a.x)-Math.abs(motion.from.y+dy*fraction-a.y);
+      if (remaining(entry)>=-epsilon) first = entry;
+      else if (a.x===b.x ? dx===0 : dy===0) {
+        // A head moving along the same line can catch the tail after entering the vacated portion.
+        const reverseEntry = segmentIntersectionFraction(motion.to,motion.from,a,b);
+        if (reverseEntry!==null) {
+          let lo = entry, hi = 1-reverseEntry;
+          if (hi>lo && remaining(hi)>=-epsilon) {
+            for (let i=0;i<32;i++) {
+              const mid = (lo+hi)/2;
+              if (remaining(mid)>=-epsilon) hi = mid;
+              else lo = mid;
+            }
+            first = Math.min(first,hi);
+          }
+        }
+      }
+    }
+    pathDistance += segmentLength;
+  }
+  return Number.isFinite(first) ? {fraction:first,kind:'death',detail:'opponent'} : null;
+}
+
+// Room edges can stand in for other snakes in solo practice. The profile
 // chooses which segments to pass to this nearest-point query.
-export function sourceAt(head: Point, heading: Direction, arena: {width:number;height:number}, obstacles: Obstacle[], distance: number, boundaryBoostable: boolean, eligible:CornerEligibility): BoostSource | null {
+export function sourceAt(head: Point, heading: Direction, arena: {width:number;height:number}, obstacles: Obstacle[], distance: number, boundaryBoostable: boolean, eligible:CornerEligibility, opponentBody:readonly Point[] = []): BoostSource | null {
   let nearest: BoostSource | null = null;
   let best = distance;
   const consider = (kind: BoostSource['kind'], id: string, a: Point, b: Point) => {
@@ -101,6 +151,7 @@ export function sourceAt(head: Point, heading: Direction, arena: {width:number;h
     consider('obstacle', o.id, c, d);
     consider('obstacle', o.id, d, a);
   }
+  for (let i=1;i<opponentBody.length;i++) consider('snake','opponent',opponentBody[i-1],opponentBody[i]);
   if (boundaryBoostable) {
     const a = {x:0,y:0}, b = {x:arena.width,y:0};
     const c = {x:b.x,y:arena.height}, d = {x:0,y:c.y};

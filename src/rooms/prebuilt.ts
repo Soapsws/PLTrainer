@@ -5,6 +5,7 @@ import wallStakeTrace from './prebuilt/4-direction-wall-stake-trace.json' with {
 import corridorNavigation from './prebuilt/corridor-navigation-1.json' with {type:'json'};
 import smallCanvasFastLine from './prebuilt/small-canvas-fast-line.json' with {type:'json'};
 import hotspotGrid from './prebuilt/hotspot-grid.json' with {type:'json'};
+import passiveTargetPractice from './prebuilt/passive-target-practice.json' with {type:'json'};
 
 const folder = {id:'prebuilt-maps',name:'Pre-Built Maps'};
 
@@ -16,6 +17,7 @@ export const prebuiltMaps:readonly PrebuiltMap[] = [
   {id:'prebuilt:corridor-navigation-1',definition:validateRoom(corridorNavigation)},
   {id:'prebuilt:small-canvas-fast-line',definition:validateRoom(smallCanvasFastLine),previousStartingScore:6600},
   {id:'prebuilt:hotspot-grid',definition:validateRoom(hotspotGrid)},
+  {id:'prebuilt:passive-target-practice',definition:validateRoom(passiveTargetPractice)},
 ];
 
 export function installPrebuiltMaps(library:MapLibrary, pack=prebuiltMaps):MapLibrary {

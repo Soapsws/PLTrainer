@@ -41,6 +41,7 @@ test('a new and an existing library both get the released maps once', () => {
     ['Corridor Navigation 1','navigation'],
     ['Small Canvas, Fast Line','freestyle'],
     ['Hotspot Grid','survival'],
+    ['Passive Target Practice','freestyle'],
   ]);
   assert.equal(fresh.folders.length,1);
   assert.equal(fresh.folders[0].name,'Pre-Built Maps');
@@ -59,7 +60,7 @@ test('a later pack adds only its new maps and preserves changes to earlier maps'
   const current = removeFolder(seeded,seeded.folders[0].id);
   const edited = {...current.rooms[0],definition:{...current.rooms[0].definition,name:'My trace'}};
   const updated = installPrebuiltMaps({...current,rooms:[edited,...current.rooms.slice(1)]});
-  assert.equal(updated.rooms.length,4);
+  assert.equal(updated.rooms.length,5);
   assert.equal(updated.rooms[0],edited);
   assert.equal(updated.rooms[0].folderId,undefined);
   assert.deepEqual(updated.rooms.slice(1,3),current.rooms.slice(1));

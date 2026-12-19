@@ -541,7 +541,7 @@ function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
   const vertices = draft.trace?.length ?? 0;
   const hotspots = draft.hotspots?.length ?? 0;
   const removal = {
-    freestyle:null,
+    freestyle:draft.passiveTarget ? 'The passive target will be removed.' : null,
     navigation:draft.goal ? 'The navigation goal will be removed.' : null,
     tracer:vertices || draft.goal ? 'The target trace and its end box will be removed.' : null,
     survival:hotspots ? `${hotspots} ${hotspots===1 ? 'hotspot' : 'hotspots'} will be removed.` : null,
@@ -1734,6 +1734,7 @@ return <>
               <dd>{arenaDimensions} world units</dd>
             </div>}
             <div><dt>Starting score</dt><dd>{(chosen.definition.startingScore ?? 0).toLocaleString()} pts</dd></div>
+            {chosen.definition.passiveTarget && <div><dt>Opponent</dt><dd>Passive target</dd></div>}
             <div><dt>Additional latency</dt><dd>{(chosen.definition.latencyMs ?? 0).toLocaleString()} ms</dd></div>
             {chosenBest && <div><dt>{chosenBest.label}</dt><dd>{chosenBest.value==='—' ? 'No runs yet' : chosenBest.value}</dd></div>}
           </dl>
@@ -1831,6 +1832,10 @@ return <>
         </div>
       </section>}
       {!recording && run.result && <section className="outcome">
+        {run.passiveTarget && <p role="status">{run.result.detail==='target-cut-off' ? 'You cut off the target.'
+          : run.result.detail==='target-crashed' ? 'The target crashed.'
+          : run.result.detail==='opponent' && run.passiveTarget.snake.result ? 'Both snakes crashed.'
+          : run.result.detail==='opponent' ? 'You hit the target.' : 'You crashed.'}</p>}
         {run.trace && <p className="trace-legend">
           <span><i aria-hidden="true" style={{borderColor:colors.targetPath,borderTopStyle:'dashed'}}/>Target path</span>
           <span><i aria-hidden="true" style={{borderColor:colors.traveledPath}}/>Your path</span>
