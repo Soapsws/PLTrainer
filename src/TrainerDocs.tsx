@@ -74,7 +74,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
         <h3>Boost and collision</h3>
         <p>Travel alongside a boostable surface to build speed. The sparks indicate active rubbing, and the speed boost can linger after they disappear. Dashed wall borders and white dashes on snake segments identify non-boostable objects.</p>
         <p>Walls are solid. Your head collides with a snake segment only when it reaches the centerline, so visible bodies can overlap without a crash. Use <kbd>X</kbd> to inspect centerlines.</p>
-        <p>In <strong>Passive Target Practice</strong>, the orange snake loops around the arena. Cut off its route with your own body and avoid its centerline. The target steers on the same turn rules and can gain speed through rubbing.</p>
+        <p>In <strong>Passive Target Practice</strong>, the orange snake patrols a loop and leaves it when the route looks unsafe. Cut off its escape routes with your body while avoiding its centerline. The target follows the same turn rules and can gain speed through rubbing.</p>
       </section>
       <section>
         <h3>Map editor</h3>

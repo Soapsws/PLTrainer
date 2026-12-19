@@ -7,7 +7,7 @@ import type {RubbingState} from '../physics/calibrated-rubbing.ts';
 import {createBodyState, updateFoodTick} from './body-state.ts';
 import { advanceHotspotSchedule, createHotspotSchedule, hotspotContact, hotspotPhase, type HotspotSchedule } from './modes.ts';
 import { sampleTrace, recordTracePoint, startTrace, type TraceRun } from './trace-scoring.ts';
-import {passiveTargetDecisionInterval, passiveTargetTurn} from './passive-target.ts';
+import {passiveTargetDecisionInterval, passiveTargetLookahead, passiveTargetTurn, type PlannedTurn} from './passive-target.ts';
 export type RunResult = { kind:'death'|'completed'; elapsed:number; position:Point; detail:string };
 type DirectionEvent = {kind:'direction'; arrivalTime:number; direction:Direction};
 type InputEvent = {time:number; order:number} & (DirectionEvent | {kind:'boost'; held:boolean});
@@ -202,7 +202,7 @@ function applyTurn(s:SimulationState,turn:PredictedTurn,opponent?:SimulationStat
   s.activeBoost=findBoostSurface(s,s.profile.boost.distance,opponent);
 }
 
-function nextMove(s:SimulationState,targetSeconds:number,opponent?:SimulationState):number {
+function nextMove(s:SimulationState,targetSeconds:number,opponent?:SimulationState,maxStep=1/240):number {
   while(!s.result){
     let hotspotBoundary = Infinity;
     for (const schedule of s.hotspots) {
@@ -254,9 +254,51 @@ function nextMove(s:SimulationState,targetSeconds:number,opponent?:SimulationSta
     const turnTimePending=s.time<earliestTime-EPSILON;
     const boundary=Math.min(targetSeconds,event?.time??Infinity,s.nextFoodTick,s.nextRubbingTick,hotspotBoundary,turnTimePending?earliestTime:Infinity);
     const distanceToTurn = turnTimePending ? Infinity : earliestDistance-s.distanceTravelled;
-    return Math.min(1/240,boundary-s.time,distanceToTurn/s.speed);
+    return Math.min(maxStep,boundary-s.time,distanceToTurn/s.speed);
   }
   return 0;
+}
+
+function pairedHit(snake:SimulationState,motion:Motion,other:SimulationState,otherMotion:Motion,dt:number) {
+  const terrain = firstHit(snake,motion,dt);
+  const body = firstSnakeContact(motion,otherMotion,other.body,other.bodyState.visualLength,
+    fraction=>plannedTailTravel(other,other.speed*dt*fraction));
+  return body && (!terrain || body.fraction<terrain.fraction) ? body : terrain;
+}
+
+type VisibleSnake = Pick<SimulationState,'head'|'body'|'direction'|'speed'>;
+
+function previewTarget(target:SimulationState,seen:VisibleSnake,turns:PlannedTurn[]) {
+  const start = target.time;
+  const end = start+passiveTargetLookahead;
+  const probe:SimulationState = {...target,body:target.body.slice(),turns:[],pending:[],result:null,
+    rubbing:target.rubbing && {...target.rubbing},bodyState:{...target.bodyState,food:[],collectedFood:[]},
+    sampleTurnJitter:(_min,max)=>max};
+  for (const {direction,after} of turns) queueDirection(probe,direction,start+after);
+
+  // Predict continued movement from the visible heading and speed. The policy never reads future player inputs.
+  let seenLength = 0;
+  for (let i=1;i<seen.body.length;i++) seenLength += Math.hypot(seen.body[i].x-seen.body[i-1].x,seen.body[i].y-seen.body[i-1].y);
+  const other:SimulationState = {...probe,head:seen.head,body:seen.body.slice(),direction:seen.direction,speed:seen.speed,
+    // The visible trail could still be growing. Do not plan on its tail disappearing within the forecast.
+    bodyState:{...probe.bodyState,visualLength:seenLength,targetLength:seenLength+seen.speed*passiveTargetLookahead}};
+  const obstacle = target.profile.collision.firstCollision(motionFor(other,passiveTargetLookahead),target.room.arena,
+    target.room.obstacles,null,[]);
+  const otherStops = start+passiveTargetLookahead*(obstacle?.fraction ?? 1);
+
+  while (probe.time<end-EPSILON) {
+    if (other.time>=otherStops-EPSILON) other.speed = 0;
+    const boundary = other.speed>0 ? otherStops : end;
+    const dt = nextMove(probe,boundary,other,passiveTargetDecisionInterval);
+    if (dt<=0) break;
+    const motion = motionFor(probe,dt), otherMotion = motionFor(other,dt);
+    const hit = pairedHit(probe,motion,other,otherMotion,dt);
+    if (hit) return probe.time-start+dt*hit.fraction;
+    moveSnake(probe,motion,dt,1,null);
+    moveSnake(other,otherMotion,dt,1,null);
+    probe.activeBoost = findBoostSurface(probe,probe.profile.boost.distance,other);
+  }
+  return probe.time-start;
 }
 
 function advanceAgainstTarget(player:SimulationState,targetSeconds:number) {
@@ -267,7 +309,8 @@ function advanceAgainstTarget(player:SimulationState,targetSeconds:number) {
     if (target.nextDecision<=player.time+EPSILON) {
       target.nextDecision += passiveTargetDecisionInterval;
       if (!bot.pending.length && !bot.turns.length) {
-        const turn = passiveTargetTurn(bot.head,bot.direction,loop);
+        const sinceTurn = bot.lastTurnAt===null ? Infinity : bot.time-bot.lastTurnAt;
+        const turn = passiveTargetTurn(bot.head,bot.direction,loop,player.head,sinceTurn,turns=>previewTarget(bot,player,turns));
         if (turn) queueDirection(bot,turn,bot.time);
       }
     }
@@ -275,13 +318,7 @@ function advanceAgainstTarget(player:SimulationState,targetSeconds:number) {
     const dt = Math.min(nextMove(player,boundary,bot),nextMove(bot,boundary,player));
     if (dt<=0) break;
     const playerMotion = motionFor(player,dt), botMotion = motionFor(bot,dt);
-    const collision = (snake:SimulationState,motion:Motion,other:SimulationState,otherMotion:Motion) => {
-      const terrain = firstHit(snake,motion,dt);
-      const body = firstSnakeContact(motion,otherMotion,other.body,other.bodyState.visualLength,
-        fraction=>plannedTailTravel(other,other.speed*dt*fraction));
-      return body && (!terrain || body.fraction<terrain.fraction) ? body : terrain;
-    };
-    const playerHit = collision(player,playerMotion,bot,botMotion), botHit = collision(bot,botMotion,player,playerMotion);
+    const playerHit = pairedHit(player,playerMotion,bot,botMotion,dt), botHit = pairedHit(bot,botMotion,player,playerMotion,dt);
     const fraction = Math.min(playerHit?.fraction ?? 1,botHit?.fraction ?? 1);
     const playerCollision = playerHit && playerHit.fraction<=fraction+EPSILON ? playerHit : null;
     const targetCollision = botHit && botHit.fraction<=fraction+EPSILON ? botHit : null;

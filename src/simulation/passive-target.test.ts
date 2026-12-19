@@ -62,18 +62,46 @@ test('the target gains speed by rubbing another snake and ignores manual boost a
   assert.ok(trailing.speed>trailing.profile.movement.baseSpeed);
 });
 
-test('a practice round resolves a cutoff, a player crash, and simultaneous head contact', () => {
+test('a practice round resolves a cutoff, a player crash, and simultaneous head contact when no evasive turn is available', () => {
   for (const [y,outcome,targetOutcome] of [
     [5,'target-cut-off','opponent'],[2,'opponent',undefined],[4,'opponent','opponent'],
   ] as const) {
     const room = validateRoom({...practice,spawn:{x:9,y,direction:'down'},
       passiveTarget:{...practice.passiveTarget,loop:{x:5,y:8,width:10,height:7}}});
     const run = createRun(room,undefined,jitter);
+    run.passiveTarget!.nextDecision = Infinity;
     advanceTo(run,6);
     assert.equal(run.result?.detail,outcome);
     assert.equal(run.passiveTarget?.snake.result?.detail,targetOutcome);
     assert.equal(run.time,run.passiveTarget?.snake.time);
   }
+});
+
+test('the target abandons its patrol to avoid a crossing player and commits to the escape', () => {
+  const room = validateRoom({...practice,spawn:{x:9,y:4,direction:'down'},
+    passiveTarget:{...practice.passiveTarget,loop:{x:5,y:8,width:10,height:7}}});
+  const run = createRun(room,undefined,jitter);
+  const bot = run.passiveTarget!.snake;
+  advanceTo(run,1.5);
+  assert.equal(bot.direction,'down');
+  assert.ok(bot.head.x<9);
+  const escapeTurn = bot.lastTurnAt;
+  advanceTo(run,2.75);
+  assert.equal(bot.lastTurnAt,escapeTurn);
+  advanceTo(run,7);
+  assert.equal(bot.result,null);
+  assert.equal(run.result,null);
+});
+
+test('the target safely leaves the patrol line when a wall blocks it', () => {
+  const room = validateRoom({...practice,spawn:{x:2,y:15,direction:'right'},
+    obstacles:[{id:'block',x:10,y:4,width:.2,height:2,boostable:false}]});
+  const run = createRun(room,undefined,jitter);
+  advanceTo(run,4);
+  const bot = run.passiveTarget!.snake;
+  assert.notEqual(bot.head.y,room.passiveTarget!.loop.y);
+  assert.equal(bot.result,null);
+  assert.equal(run.result,null);
 });
 
 test('a moving snake can catch a retreating tail without colliding with its vacated path', () => {
