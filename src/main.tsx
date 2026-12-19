@@ -1,7 +1,9 @@
 let startupError='';
-import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';
 import { version } from '../package.json';
 import { TrainerDocs } from './TrainerDocs.tsx';
+import { ScreenCamDialog } from './ScreenCamDialog.tsx';
+import { capturePNG,loadScreenCamSettings,loadScreenCapture,saveScreenCamSettings } from './rendering/screen-cam.ts';
 import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeObstacle, resizeWallEdge, rotationHandle, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
@@ -314,12 +316,18 @@ function LibraryImport({onImport,onClose}:{
 }
 
 function downloadJSON(text:string,filename:string) {
+  downloadBlob(new Blob([text],{type:'application/json'}),filename);
+}
+
+function downloadBlob(blob:Blob,filename:string) {
   const link = document.createElement('a');
-  const url = URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  const url = URL.createObjectURL(blob);
   link.href=url;
   link.download=filename;
+  document.body.append(link);
   link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30_000);
 }
 
 function Appearance({room,colors,onChange,onClose}:{
@@ -531,12 +539,17 @@ const componentName = (item:MapClipboardItem) => item.kind==='wall' && item.data
   ? 'snake segment' : item.kind;
 type ComponentMenu = {client:Point} & ({kind:'copy';item:MapClipboardItem} | {kind:'paste';point:Point});
 
-function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
+function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace,captureDraftRef}:{
   stored:StoredRoom;colors:Colors;displayMode:SnakeDisplayMode;
   onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
+  captureDraftRef:React.RefObject<RoomDefinition|null>;
 }) {
   const [history,setHistory] = useState(()=>startHistory(stored.definition));
   const {draft,json:draftJSON} = history.present;
+  useLayoutEffect(()=>{
+    captureDraftRef.current = draft;
+    return ()=>{captureDraftRef.current = null};
+  },[captureDraftRef,draft]);
   const [sel,setSel] = useState<string|null>(null);
   const [goalSelected,setGoalSelected] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -1152,6 +1165,10 @@ function loadInitialLibrary():MapLibrary {
 function App(){const[library,setLibrary]=useState(loadInitialLibrary),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const {rooms,folders} = library;
 const [folderDialog,setFolderDialog] = useState<FolderAction|null>(null);
 const [docsOpen,setDocsOpen] = useState(false);
+const [screenCamOpen,setScreenCamOpen] = useState(false);
+const [screenCam,setScreenCam] = useState(loadScreenCamSettings);
+const captureDraftRef = useRef<RoomDefinition|null>(null);
+const pendingCaptures = useRef(new Set<'screen'|'map'>());
 const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
 const chosen = orderedMaps.find(map=>map.id===selectedId) ?? orderedMaps[0] ?? null;const save=(rooms:StoredRoom[],nextFolders=folders,installedPrebuiltMaps=library.installedPrebuiltMaps)=>{try{const next={rooms,folders:nextFolders,installedPrebuiltMaps};saveLibrary(next);setLibrary(next);setMessage('');return true}catch(e){setMessage((e as Error).message);return false}};const update=(r:StoredRoom)=>save(rooms.map(x=>x.id===r.id?r:x));const baseTimeRef=useRef(0),paintRunRef=useRef<(()=>void)|null>(null),resetRunViewRef=useRef<(()=>void)|null>(null);
 const mapColors = chosen?.local.colors;
@@ -1161,6 +1178,35 @@ const arenaDimensions = chosen && formatArenaDimensions(chosen.definition.arena)
 const run = recording?.run ?? gameRun;
 const hudAccuracy = run?.trace ? (run.result ? traceAccuracy(run.trace) : liveTraceAccuracy(run.trace)) : null;
 const playing = screen==='game' || recording!==null;
+useEffect(()=>{
+  if (screenCam.enabled) void loadScreenCapture().catch(()=>{});
+},[screenCam.enabled]);
+useEffect(()=>{
+  if (!screenCam.enabled) return;
+  const capture = async (event:KeyboardEvent) => {
+    if ((event.key!=='1' && event.key!=='2') || event.defaultPrevented || event.repeat || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
+    if (document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]')) return;
+    event.preventDefault();
+    const kind = event.key==='1' ? 'screen' : 'map';
+    if (pendingCaptures.current.has(kind)) return;
+    pendingCaptures.current.add(kind);
+    const room = (screen==='editor' ? captureDraftRef.current : screen==='game' ? run?.room : chosen?.definition) ?? null;
+    try {
+      const blob = await capturePNG(kind,screenCam,room,colors,screen==='home' ? 'snake' : displayMode);
+      const name = room?.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'pltrainer';
+      const timestamp = new Date().toISOString().replace(/[:.]/g,'-');
+      downloadBlob(blob,`${name}-${kind}-${timestamp}.png`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'The capture could not be downloaded.');
+    } finally {
+      pendingCaptures.current.delete(kind);
+    }
+  };
+  window.addEventListener('keydown',capture);
+  return ()=>window.removeEventListener('keydown',capture);
+},[screenCam,screen,run,chosen,colors,displayMode]);
 const [countdownRemaining,setCountdownRemaining] = useState(0);
 const frameDiagnostics = useRef<FrameDiagnostics>({fps:null,turnDelaysMs:[]});
 const resetRunClock = (next:SimulationState) => {
@@ -1492,7 +1538,10 @@ return <>
     <aside className="library" aria-label="Map library">
       <header className="library-brand">
         <h1>PLTrainer <span>v{version}</span></h1>
-        <button type="button" className="side-brackets" aria-haspopup="dialog" onClick={()=>setDocsOpen(true)}>Docs</button>
+        <div className="actions compact">
+          <button type="button" className="side-brackets" aria-haspopup="dialog" onClick={()=>setDocsOpen(true)}>Docs</button>
+          <button type="button" className="side-brackets" aria-haspopup="dialog" onClick={()=>setScreenCamOpen(true)}>ScreenCam Settings</button>
+        </div>
       </header>
       <header className="library-header">
         <h2>Maps</h2>
@@ -1547,6 +1596,12 @@ return <>
     </main>
   </div>}
   {docsOpen && <TrainerDocs onClose={()=>setDocsOpen(false)}/>}
+  {screenCamOpen && <ScreenCamDialog settings={screenCam} onClose={()=>setScreenCamOpen(false)}
+    onChange={settings=>{
+      setScreenCam(settings);
+      try { saveScreenCamSettings(settings); }
+      catch { setMessage('ScreenCam settings could not be saved for your next visit.'); }
+    }}/>}
   {folderDialog && <FolderDialog action={folderDialog} folders={folders}
     onClose={()=>setFolderDialog(null)}
     onSave={value=>{
@@ -1578,7 +1633,7 @@ return <>
       }
     }}/>}
   {screen==='editor' && chosen && <div hidden={recording!==null}>
-    <Editor key={chosen.id} stored={chosen} colors={colors} displayMode={displayMode} onRecordTrace={startRecording}
+    <Editor key={chosen.id} stored={chosen} colors={colors} displayMode={displayMode} onRecordTrace={startRecording} captureDraftRef={captureDraftRef}
       onSave={definition=>{
         if (saveDefinition(chosen,definition)) {
           setScreen(modeFor(chosen.definition)===modeFor(definition) ? returnScreen : 'home');

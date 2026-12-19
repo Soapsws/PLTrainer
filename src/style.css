@@ -55,9 +55,10 @@ h4 { font-size: 13px; }
 .home { display: grid; grid-template-columns: clamp(330px,40%,600px) minmax(0,1fr); background: #080c10; }
 .home .library { background: #0c1015; }
 .library { padding: 20px 18px; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; gap: 12px; }
-.library-brand { flex-shrink: 0; padding-bottom: 6px; }
+.library-brand { flex-shrink: 0; flex-wrap: wrap; padding-bottom: 6px; }
 .library-brand h1 { font-size: clamp(21px, 2.6vw, 28px); }
 .library-brand h1 span { color: var(--muted); font-size: .6em; font-weight: 500; white-space: nowrap; }
+.library-brand .actions { gap: 6px; }
 .library-backup { flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 10px; }
 .library-header { flex-wrap: wrap; flex-shrink: 0; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
 .room-list { flex: 1; min-height: 0; display: grid; align-content: start; gap: 8px; overflow: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }
@@ -233,6 +234,10 @@ textarea { background: var(--panel); }
 .appearance { color: inherit; max-height: 90vh; overflow: auto; }
 .game ~ :is(.appearance,.toast), .game ~ .shade .modal { background: #111722e8; }
 .appearance::backdrop { background: #0009; }
+.screen-cam-toggle { display: flex; align-items: center; gap: 8px; color: inherit; font-size: 14px; }
+.screen-cam-shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; margin: 16px 0 0; }
+.screen-cam-shortcuts dd { margin: 0; color: var(--muted); }
+.screen-cam-shortcuts kbd { display: inline-block; padding: 0 6px; background: #2b3039; }
 .trainer-docs { width: min(640px, 92vw); max-height: 88dvh; overflow: hidden; }
 .trainer-docs[open] { display: flex; flex-direction: column; }
 .docs-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }

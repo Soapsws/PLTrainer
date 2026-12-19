@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react';
 
 const controls = [
+  {title:'ScreenCam', rows:[
+    [['1'],'Download the current PLTrainer screen as a PNG.'],
+    [['2'],'Download the full map as a PNG, without the interface.'],
+  ]},
   {title:'During a run', rows:[
     [['↑','←','↓','→'],'or',['W','A','S','D'],'Steer. The snake moves forward automatically.'],
     [['Shift'],'Hold to boost.'],
@@ -85,6 +89,10 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
         <h3>Maps and backups</h3>
         <p>Star maps to pin them above unstarred maps in the same list. Use <strong>Move</strong> to organize maps into folders. Share an individual map with <strong>JSON</strong> and bring it in with <strong>Import map</strong>.</p>
         <p>Your library is saved in this browser. <strong>Export library</strong> backs up maps, folders, personal bests, stars, and colors. Use <strong>Import library</strong> to restore or move the backup to another browser.</p>
+      </section>
+      <section>
+        <h3>ScreenCam Settings</h3>
+        <p>Open <strong>ScreenCam Settings</strong> beside Docs to change PNG resolution or turn off the shortcuts. Screen shots include the interface and HUD. Map shots fit the full arena and use the current draft while editing.</p>
       </section>
     </div>
   </dialog>;
