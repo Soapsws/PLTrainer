@@ -17,7 +17,7 @@ function perpendicular(direction:Direction):readonly Direction[] {
   return direction==='up' || direction==='down' ? ['left','right'] : ['up','down'];
 }
 
-export function passiveTargetTurn(head:Point,direction:Direction,loop:Rect,opponent:Point,timeSinceTurn:number,
+export function passiveTargetTurn(head:Point,direction:Direction,loop:Rect,opponent:Point|undefined,timeSinceTurn:number,
   forecast:(turns:PlannedTurn[])=>number):Direction|undefined {
   const patrol = patrolTurn(head,direction,loop);
   const straight = forecast([]);
@@ -25,7 +25,7 @@ export function passiveTargetTurn(head:Point,direction:Direction,loop:Rect,oppon
   if (timeSinceTurn<.35 && straight>=.45) return;
   const distanceFromOpponent = (heading:Direction) => {
     const movement = vector[heading];
-    return (head.x-opponent.x)*movement.x+(head.y-opponent.y)*movement.y;
+    return opponent ? (head.x-opponent.x)*movement.x+(head.y-opponent.y)*movement.y : 0;
   };
   const exits = [...perpendicular(direction)].sort((a,b)=>distanceFromOpponent(b)-distanceFromOpponent(a));
   const choices = new Set([patrol,undefined,...exits]);

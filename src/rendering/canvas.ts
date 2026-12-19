@@ -89,7 +89,8 @@ ctx.scale(t.scale,t.scale);
 const editor = Boolean(handlePixelSize);
 paintArena(ctx,room.arena,t,modePixel,editor,colors.wallBorder);
 if (modeFor(room)==='navigation' && room.goal) paintGoal(ctx,room.goal,modePixel,colors.endpoint);
-if (run && playerBelow) paintPlayer(run);
+const playerVisible = run && !(run.freestyleSession && run.result);
+if (playerVisible && playerBelow) paintPlayer(run);
 const joins = displayMode==='xray' ? undefined : snakeCornerJoins(room.obstacles);
 for (const wall of room.obstacles) paintWall(ctx,wall,t,modePixel,editor,wall.id===selected,displayMode,joins?.get(wall.id));
 const pastePreview = appearance?.editor?.pastePreview;
@@ -218,7 +219,7 @@ if (run) {
   for (const {snake,color,width} of targets) {
     if (!snake.result) paintSnake(ctx,snake,t,width,displayMode,dpr,colors.wallBorder,color,color,'#fff0e2',sourceStyle(snake));
   }
-  if (!playerBelow) paintPlayer(run);
+  if (playerVisible && !playerBelow) paintPlayer(run);
 
   paintFoodPull(ctx,run);
   if (traceReview) paintMode(ctx,room,run,modePixel,colors,appearance?.editor);

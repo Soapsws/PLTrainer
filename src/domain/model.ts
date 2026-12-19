@@ -31,10 +31,11 @@ export function timingBounds(timing:HotspotTiming):TimingBounds {
 }
 export const maxBots = 8;
 export const defaultBotRespawnDelay = 3;
+export type SpawnMode = 'fixed'|'random';
 export type SpawnPoint = Point & {direction:Direction};
-export type BotDefinition = SpawnPoint & {id:string; type:'passive-heuristic'; spawnMode:'fixed'|'random';
+export type BotDefinition = SpawnPoint & {id:string; type:'passive-heuristic'; spawnMode:SpawnMode;
   respawnDelay:number; startingScore:number; patrol?:Rect};
-export type RoomDefinition = { schemaVersion: 1; name: string; description?: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; playerLayer?:PlayerLayer; arena: { width: number; height: number }; spawn: SpawnPoint; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; bots?:BotDefinition[] };
+export type RoomDefinition = { schemaVersion: 1; name: string; description?: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; playerLayer?:PlayerLayer; playerSpawnMode?:SpawnMode; arena: { width: number; height: number }; spawn: SpawnPoint; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; bots?:BotDefinition[] };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
   | {mode:'tracer'; accuracy:number; scoringVersion?:number}
@@ -154,7 +155,10 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
   const startingScore = validateStartingScore(v.startingScore);
   const latencyMs = validateLatency(v.latencyMs);
   const speedMultiplier = validateSpeedMultiplier(v.speedMultiplier);
-  const {playerLayer} = v;
+  const {playerLayer,playerSpawnMode} = v;
+  if (playerSpawnMode!==undefined && playerSpawnMode!=='fixed' && playerSpawnMode!=='random') {
+    throw new Error('Player spawn mode must be fixed or random.');
+  }
   if (playerLayer!==undefined && playerLayer!=='above' && playerLayer!=='below') {
     throw new Error('Player layer must be above or below.');
   }
@@ -259,6 +263,7 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
     latencyMs,
     speedMultiplier,
     ...(playerLayer!==undefined && {playerLayer}),
+    ...(playerSpawnMode!==undefined && {playerSpawnMode}),
     arena: {width:v.arena.width,height:v.arena.height},
     spawn: {x:spawn.x,y:spawn.y,direction:spawn.direction},
     obstacles,

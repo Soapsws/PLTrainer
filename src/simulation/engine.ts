@@ -1,4 +1,4 @@
-import {cloneRoom, directionBetween, directions, insideArena, modeFor, roomGoal, validateLatency, validateRoom, validateSpeedMultiplier, validateStartingScore, vector, type GameMode, type Direction, type BotDefinition, type SpawnPoint, type Point, type RoomDefinition} from '../domain/model.ts';
+import {cloneRoom, directionBetween, directions, insideArena, modeFor, roomGoal, validateLatency, validateRoom, validateSpeedMultiplier, validateStartingScore, vector, type GameMode, type Direction, type BotDefinition, type SpawnPoint, type SpawnMode, type Point, type RoomDefinition} from '../domain/model.ts';
 import { obstacleContains } from '../domain/obstacles.ts';
 import {calibratedProfile} from '../physics/calibrated-profile.ts';
 import type {BoostSource, Hit, Motion, PhysicsProfile} from '../physics/profile.ts';
@@ -24,9 +24,14 @@ export type SimulationState = {
   bodyState: ReturnType<typeof createBodyState>;nextFoodTick: number;
   rubbing:RubbingState|null;nextRubbingTick:number;
   passiveTargets?: BotSlot[];
-  randomBotSpawn?:()=>number;
+  sampleSpawn:()=>number;
+  freestyleSession?:FreestyleSession;
   snakeId?:string;
   isBot?:true;
+};
+type FreestyleSession = {
+  time:number; lifeStartedAt:number; lastSpawn:SpawnPoint;
+  respawn?:{readyAt:number; nextCheck:number};
 };
 type BotSlot = {snake:SimulationState; definition:BotDefinition; nextDecision:number; respawnAt?:number};
 const EPSILON = 1e-10;
@@ -49,7 +54,7 @@ function validateSpawn(room:RoomDefinition, head:Point) {
 }
 
 export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedProfile,
-  sampleJitter:SampleTurnJitter=randomTurnJitter,randomHotspotTiming:()=>number=Math.random,randomBotSpawn:()=>number=Math.random):SimulationState {
+  sampleJitter:SampleTurnJitter=randomTurnJitter,randomHotspotTiming:()=>number=Math.random,sampleSpawn:()=>number=Math.random):SimulationState {
   const snapshot = cloneRoom(room);
   snapshot.latencyMs = validateLatency(snapshot.latencyMs);
   const speedMultiplier = validateSpeedMultiplier(snapshot.speedMultiplier);
@@ -72,7 +77,7 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
     mode,trace,recordedPath:null,hotspots,room:snapshot,profile,head,body:[copy(head),copy(head)],direction:spawn.direction,
     speed:profile.movement.baseSpeed*speedMultiplier,speedMultiplier,manualBoost:false,time:0,result:null,activeBoost:null,pending:[],order:0,turns:[],
     distanceTravelled:0,lastTurnAt:null,lastTurnInputAt:null,lastTurnDistance:0,lastInputAt:null,
-    sampleTurnJitter:sampleJitter,
+    sampleTurnJitter:sampleJitter,sampleSpawn,
     bodyState:createBodyState(startingScore,targetLength,profile.food ? snapshot.food : undefined),
     nextFoodTick:profile.food?.intervalSeconds??Infinity,
     rubbing:profile.rubbing ? {charge:0,speed:profile.movement.baseSpeed} : null,
@@ -80,21 +85,20 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
   };
   if (snapshot.bots?.length) {
     s.snakeId = 'player';
-    s.randomBotSpawn = randomBotSpawn;
-    s.passiveTargets = snapshot.bots.map(definition=>({snake:createBot(s,definition,definition),definition,nextDecision:0}));
+    s.passiveTargets = snapshot.bots.map(definition=>({snake:createBotAt(s,definition,definition,0),definition,nextDecision:0}));
     const snakes = [s,...s.passiveTargets.map(({snake})=>snake)];
     for (const snake of snakes) snake.activeBoost = findBoostSurface(snake,profile.boost.distance,snakes);
   } else s.activeBoost=findBoostSurface(s);
   return s;
 }
-function createBot(player:SimulationState,definition:BotDefinition,{x,y,direction}:SpawnPoint) {
+function createBotAt(player:SimulationState,definition:BotDefinition,{x,y,direction}:SpawnPoint,time:number) {
   const snake = createRun({...player.room,mode:'freestyle',goal:null,bots:undefined,food:undefined,latencyMs:0,
     startingScore:definition.startingScore,spawn:{x,y,direction}},player.profile,()=>0);
   snake.isBot = true;
   snake.snakeId = definition.id;
-  snake.time = player.time;
-  snake.nextFoodTick += player.time;
-  snake.nextRubbingTick += player.time;
+  snake.time = time;
+  snake.nextFoodTick += time;
+  snake.nextRubbingTick += time;
   snake.hotspots = player.hotspots;
   return snake;
 }
@@ -330,25 +334,25 @@ function previewTarget(target:SimulationState,seen:VisibleSnake[],turns:PlannedT
   return probe.time-start;
 }
 
-function respawnPose(player:SimulationState,target:BotSlot,snakes:SimulationState[]):SpawnPoint|undefined {
+function respawnPose(player:SimulationState,original:SpawnPoint,mode:SpawnMode,previous:SpawnPoint,
+  snakes:SimulationState[],time:number):SpawnPoint|undefined {
   const {arena,obstacles} = player.room;
   const safe = (pose:SpawnPoint) => {
     const heading = vector[pose.direction];
     const distance = Math.min(.12,arena.width/8,arena.height/8);
     // Fixed spawns must wait while occupied, but may face a nearby wall by design.
-    const ahead = target.definition.spawnMode==='fixed' ? pose : {
+    const ahead = mode==='fixed' ? pose : {
       x:pose.x+distance*heading.x,y:pose.y+distance*heading.y,
     };
     return insideArena(pose,arena) && !player.profile.collision.firstCollision({from:pose,to:ahead},arena,obstacles,null,[]) &&
-      !player.hotspots.some(schedule=>hotspotPhase(schedule,player.time).kind==='active' &&
+      !player.hotspots.some(schedule=>hotspotPhase(schedule,time).kind==='active' &&
         hotspotContact(pose,ahead,schedule.spot)!==null) &&
       !snakes.some(snake=>snake.body.some((point,index)=>index>0 &&
         segmentIntersectionFraction(pose,ahead,snake.body[index-1],point)!==null));
   };
-  if (target.definition.spawnMode==='fixed') return safe(target.definition) ? target.definition : undefined;
-  const previous = target.snake.room.spawn;
+  if (mode==='fixed') return safe(original) ? original : undefined;
   const headings = directions.filter(direction=>direction!==previous.direction);
-  const random = player.randomBotSpawn!;
+  const random = player.sampleSpawn;
   for (let attempt=0;attempt<32;attempt++) {
     const pose = {x:arena.width*(.04+.92*random()),y:arena.height*(.04+.92*random()),
       direction:headings[Math.floor(random()*headings.length)]};
@@ -356,51 +360,99 @@ function respawnPose(player:SimulationState,target:BotSlot,snakes:SimulationStat
   }
 }
 
-function advanceAgainstTargets(player:SimulationState,targetSeconds:number) {
-  const targets = player.passiveTargets!;
+export function beginFreestyleSession(run:SimulationState) {
+  if (run.mode==='freestyle' && !run.recordedPath && !run.isBot && !run.freestyleSession) {
+    run.freestyleSession = {time:run.time,lifeStartedAt:run.time,lastSpawn:{...run.room.spawn}};
+  }
+}
+
+export function requestFreestyleRespawn(run:SimulationState) {
+  const session = run.freestyleSession;
+  if (!session || run.result?.kind!=='death' || session.respawn) return;
+  const readyAt = session.time+(run.room.countdown ?? 0);
+  session.respawn = {readyAt,nextCheck:readyAt};
+}
+
+function respawnPlayer(player:SimulationState,session:FreestyleSession,spawn:SpawnPoint) {
+  const life = createRun({...player.room,spawn,bots:undefined},player.profile,player.sampleTurnJitter);
+  life.bodyState.food = player.bodyState.food;
+  life.bodyState.collectedFood = player.bodyState.collectedFood;
+  Object.assign(player,life,{
+    room:player.room,freestyleSession:session,passiveTargets:player.passiveTargets,hotspots:player.hotspots,
+    snakeId:player.snakeId,sampleSpawn:player.sampleSpawn,time:session.time,
+    nextFoodTick:life.nextFoodTick+session.time,nextRubbingTick:life.nextRubbingTick+session.time,
+  });
+  session.lifeStartedAt = session.time;
+  session.lastSpawn = spawn;
+  session.respawn = undefined;
+}
+
+function advanceArena(player:SimulationState,targetSeconds:number) {
+  const session = player.freestyleSession;
+  const targets = player.passiveTargets ?? [];
   const {width,height} = player.room.arena;
   const defaultPatrol = {x:width*.2,y:height*.2,width:width*.6,height:height*.6};
-  while (!player.result) {
-    for (const schedule of player.hotspots) advanceHotspotSchedule(schedule,player.time);
-    const live = [player,...targets.filter(({snake})=>!snake.result).map(({snake})=>snake)];
+  while (session || !player.result) {
+    const time = session?.time ?? player.time;
+    for (const schedule of player.hotspots) advanceHotspotSchedule(schedule,time);
+    const snakes = targets.filter(({snake})=>!snake.result).map(({snake})=>snake);
+    if (!player.result) snakes.unshift(player);
     let boundary = targetSeconds;
+    if (session?.respawn) {
+      const {respawn} = session;
+      if (respawn.nextCheck<=time+EPSILON) {
+        const spawn = respawnPose(player,player.room.spawn,player.room.playerSpawnMode ?? 'fixed',session.lastSpawn,snakes,time);
+        if (spawn) {
+          respawnPlayer(player,session,spawn);
+          snakes.unshift(player);
+          player.activeBoost = findBoostSurface(player,player.profile.boost.distance,snakes);
+        } else respawn.nextCheck = time+.1;
+      }
+      if (session.respawn) boundary = Math.min(boundary,respawn.nextCheck);
+    }
     for (const target of targets) {
       if (!target.snake.result) continue;
       target.respawnAt ??= target.snake.result.elapsed+target.definition.respawnDelay;
-      if (target.respawnAt<=player.time+EPSILON) {
-        const pose = respawnPose(player,target,live);
+      if (target.respawnAt<=time+EPSILON) {
+        const pose = respawnPose(player,target.definition,target.definition.spawnMode,target.snake.room.spawn,snakes,time);
         if (pose) {
-          target.snake = createBot(player,target.definition,pose);
-          target.nextDecision = player.time;
+          target.snake = createBotAt(player,target.definition,pose,time);
+          target.nextDecision = time;
           target.respawnAt = undefined;
-          live.push(target.snake);
-          target.snake.activeBoost = findBoostSurface(target.snake,target.snake.profile.boost.distance,live);
-        } else target.respawnAt = player.time+.1;
+          snakes.push(target.snake);
+          target.snake.activeBoost = findBoostSurface(target.snake,target.snake.profile.boost.distance,snakes);
+        } else target.respawnAt = time+.1;
       }
       boundary = Math.min(boundary,target.respawnAt ?? Infinity);
     }
-    const active = targets.filter(({snake})=>!snake.result);
-    const snakes = live;
-    for (const target of active) {
+    for (const target of targets) {
       const bot = target.snake;
-      if (target.nextDecision<=player.time+EPSILON) {
+      if (bot.result) continue;
+      if (target.nextDecision<=time+EPSILON) {
         target.nextDecision += passiveTargetDecisionInterval;
         if (!bot.pending.length && !bot.turns.length) {
           const seen = snakes.filter(snake=>snake!==bot);
-          const nearest = seen.reduce((closest,snake)=>
-            Math.hypot(snake.head.x-bot.head.x,snake.head.y-bot.head.y)<
-              Math.hypot(closest.head.x-bot.head.x,closest.head.y-bot.head.y) ? snake : closest);
+          let nearest:SimulationState|undefined;
+          let distance = Infinity;
+          for (const snake of seen) {
+            const candidate = Math.hypot(snake.head.x-bot.head.x,snake.head.y-bot.head.y);
+            if (candidate<distance) {nearest=snake;distance=candidate;}
+          }
           const sinceTurn = bot.lastTurnAt===null ? Infinity : bot.time-bot.lastTurnAt;
-          const turn = passiveTargetTurn(bot.head,bot.direction,target.definition.patrol ?? defaultPatrol,nearest.head,sinceTurn,
+          const turn = passiveTargetTurn(bot.head,bot.direction,target.definition.patrol ?? defaultPatrol,nearest?.head,sinceTurn,
             turns=>previewTarget(bot,seen,turns));
           if (turn) queueDirection(bot,turn,bot.time);
         }
       }
       boundary = Math.min(boundary,target.nextDecision);
     }
+    if (!snakes.length) {
+      if (session && boundary>time+EPSILON) {session.time=boundary;continue;}
+      break;
+    }
     const dt = Math.min(...snakes.map(snake=>nextMove(snake,boundary,snakes)));
-    if (player.result) break;
-    if (active.some(({snake})=>snake.result)) continue;
+    if (!session && player.result) break;
+    if (snakes.some(snake=>snake.result)) continue;
     if (dt<=0) break;
     const motions = snakes.map(snake=>({snake,motion:motionFor(snake,dt)}));
     const hits = motions.map(({snake,motion})=>worldHit(snake,motion,motions,dt));
@@ -409,16 +461,16 @@ function advanceAgainstTargets(player:SimulationState,targetSeconds:number) {
       const hit = hits[index];
       moveSnake(snake,motion,dt,fraction,hit && hit.fraction<=fraction+EPSILON ? hit : null);
     });
-    const ended = Boolean(player.result);
+    if (session) session.time += dt*fraction;
+    const ended = !session && Boolean(player.result);
     for (const snake of snakes) snake.activeBoost = ended || snake.result ? null : findBoostSurface(snake,snake.profile.boost.distance,snakes);
-    if (ended) player.manualBoost = false;
   }
 }
 
 export function advanceTo(s:SimulationState,targetSeconds:number){
-  if(!Number.isFinite(targetSeconds)||targetSeconds<s.time)return;
-  if (s.passiveTargets) {
-    advanceAgainstTargets(s,targetSeconds);
+  if(!Number.isFinite(targetSeconds)||targetSeconds<(s.freestyleSession?.time ?? s.time))return;
+  if (s.passiveTargets || s.freestyleSession) {
+    advanceArena(s,targetSeconds);
     return;
   }
   while (!s.result) {

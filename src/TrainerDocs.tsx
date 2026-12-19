@@ -10,10 +10,10 @@ const controls = [
     [['Shift'],'Hold to boost.'],
     [['X'],'Cycle Snake, Snake + X-Ray, and X-Ray Only. Also works in the map editor.'],
     [['I'],'Open or close Diagnostics.'],
-    [['M'],'Return to Maps and end the session.'],
+    [['M'],'Return to Maps. In Freestyle, confirm to end the session.'],
   ]},
   {title:'After a run', rows:[
-    [['Enter'],'Respawn.'],
+    [['Enter'],'Respawn. In Freestyle, the current arena and bots carry on.'],
     [['R'],'Reset the camera view.'],
     [['E'],'Edit the current map.'],
     [['P'],'Open Player settings for this map.'],
@@ -64,7 +64,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
       <section>
         <h3>Gamemodes</h3>
         <dl className="docs-modes">
-          <dt>Freestyle</dt><dd>Practice without a finish zone.</dd>
+          <dt>Freestyle</dt><dd>Practice in a continuous arena. Bots keep moving and respawning while you inspect the arena after a crash. Press Enter to respawn when you’re ready, or confirm Maps to end the session.</dd>
           <dt>Navigation</dt><dd>Reach the goal to verify the map.</dd>
           <dt>Tracer</dt><dd>Follow the target path in order and enter the end box. Live accuracy grades your progress so far. The final score includes the full target, and difficulty sets how much deviation is allowed. After the run, compare your path with the target.</dd>
           <dt>Survival</dt><dd>Stay alive as long as you can. A hotspot’s warning expands until the zone becomes lethal on head contact.</dd>
@@ -73,6 +73,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
       <section>
         <h3>Player settings</h3>
         <p>Set each map’s starting score, extra latency, speed multiplier, countdown, and player layer. Starting score sets the snake’s target length and starting camera zoom. The snake grows forward from its spawn. Player layer controls where your snake is drawn relative to obstacles.</p>
+        <p>In Freestyle, <strong>Respawn mode</strong> controls where you re-enter after a crash. Fixed uses the authored player spawn and waits if it’s blocked. Random chooses a clear location and heading. Your first life starts at the authored spawn. The map countdown also applies when you respawn.</p>
       </section>
       <section>
         <h3>Boost and collision</h3>

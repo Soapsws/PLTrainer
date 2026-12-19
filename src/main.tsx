@@ -7,7 +7,7 @@ import { MapDescriptionButton, MapDescriptionDialog } from './MapDescription.tsx
 import { ScreenCamDialog } from './ScreenCamDialog.tsx';
 import { capturePNG,loadScreenCamSettings,saveScreenCamSettings } from './rendering/screen-cam.ts';
 import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,defaultBotRespawnDelay,maxBots,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type BotDefinition,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
-import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
+import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,beginFreestyleSession,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,requestFreestyleRespawn,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
 import { resizeObstacle, resizeWallEdge, rotationWidget, wallHandleAt, type RotationWidget, type WallEdge } from './rendering/wall-handles.ts';
 import { fitObstacle, obstacleBounds, obstacleContains, obstacleEpsilon, rotateAround } from './domain/obstacles.ts';
 import { minSnakeThickness, maxSnakeThickness } from './physics/snake-size.ts';
@@ -73,7 +73,14 @@ function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawR
     const c=ref.current!;
     let displayedZoom: number | undefined;
     let previousSimulationTime = 0;
+    let lifeStartedAt = run?.freestyleSession?.lifeStartedAt;
     const draw=()=>{
+      if (lifeStartedAt!==run?.freestyleSession?.lifeStartedAt) {
+        lifeStartedAt = run?.freestyleSession?.lifeStartedAt;
+        displayedZoom = undefined;
+        view.current = {zoom:1,x:0,y:0};
+        pointerDrag.current = null;
+      }
       const box=c.getBoundingClientRect(),dpr=devicePixelRatio||1;
       const w=Math.round(box.width*dpr),h=Math.round(box.height*dpr);
       if(c.width!==w||c.height!==h){c.width=w;c.height=h}
@@ -417,10 +424,10 @@ function Appearance({room,colors,onChange,onClose}:{
   </dialog>;
 }
 
-type PlayerSettings = Pick<RoomDefinition,'startingScore'|'latencyMs'|'speedMultiplier'|'countdown'|'playerLayer'>;
+type PlayerSettings = Pick<RoomDefinition,'startingScore'|'latencyMs'|'speedMultiplier'|'countdown'|'playerLayer'|'playerSpawnMode'>;
 
-function PlayerSettingsFields({value,onChange}:{
-  value:PlayerSettings;
+function PlayerSettingsFields({value,freestyle,onChange}:{
+  value:PlayerSettings; freestyle:boolean;
   onChange:(settings:PlayerSettings)=>void;
 }){
   return <>
@@ -440,6 +447,14 @@ function PlayerSettingsFields({value,onChange}:{
       <input type="number" min="0" step="any" value={value.countdown ?? 0}
         onChange={event=>onChange({countdown:Number(event.currentTarget.value)})}/>
     </label>
+    {freestyle && <label>Respawn mode
+      <select value={value.playerSpawnMode ?? 'fixed'} onChange={event=>onChange({
+        playerSpawnMode:event.currentTarget.value==='random' ? 'random' : 'fixed',
+      })}>
+        <option value="fixed">Fixed</option>
+        <option value="random">Random</option>
+      </select>
+    </label>}
     <label>Player layer
       <select value={value.playerLayer ?? 'above'} onChange={event=>onChange({
         playerLayer:event.currentTarget.value==='below' ? 'below' : 'above',
@@ -461,7 +476,7 @@ function PlayerSettingsDialog({definition,hasPersonalBest,onClose,onSave}:{
   const [settings,setSettings] = useState<PlayerSettings>({
     startingScore:definition.startingScore ?? 0,latencyMs:definition.latencyMs ?? 0,
     speedMultiplier:definition.speedMultiplier ?? 1,countdown:definition.countdown ?? 0,
-    playerLayer:definition.playerLayer,
+    playerLayer:definition.playerLayer,playerSpawnMode:definition.playerSpawnMode,
   });
   const [error,setError] = useState('');
   useEffect(()=>{dialog.current?.showModal()},[]);
@@ -476,12 +491,12 @@ function PlayerSettingsDialog({definition,hasPersonalBest,onClose,onSave}:{
           latencyMs:validateLatency(settings.latencyMs),
           speedMultiplier:validateSpeedMultiplier(settings.speedMultiplier),
           countdown:validateCountdown(settings.countdown),
-          playerLayer:settings.playerLayer,
+          playerLayer:settings.playerLayer,playerSpawnMode:settings.playerSpawnMode,
         });
       }
       catch (error) { setError((error as Error).message); }
     }}>
-      <PlayerSettingsFields value={settings} onChange={next=>setSettings(previous=>({...previous,...next}))}/>
+      <PlayerSettingsFields value={settings} freestyle={modeFor(definition)==='freestyle'} onChange={next=>setSettings(previous=>({...previous,...next}))}/>
       {hasPersonalBest && !sameCourse(definition,{...definition,...settings}) &&
         <p className="note">Saving these changes resets this map’s personal best.</p>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -603,8 +618,9 @@ const componentName = (item:MapClipboardItem) => item.kind==='wall' && item.data
   ? 'snake segment' : item.kind==='group' ? item.data.length===1 ? item.data[0].kind : 'selection' : item.kind;
 type ComponentMenu = {client:Point} & ({kind:'copy';item:MapClipboardItem} | {kind:'paste';point:Point});
 
-function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
+function Editor({stored,colors,displayMode,liveFreestyle,onSave,onCancel,onRecordTrace}:{
   stored:StoredRoom;colors:Colors;displayMode:SnakeDisplayMode;
+  liveFreestyle:boolean;
   onSave:(d:RoomDefinition)=>void;onCancel:()=>void;onRecordTrace:StartTraceRecording;
 }) {
   const [history,setHistory] = useState(()=>startHistory(stored.definition));
@@ -1315,6 +1331,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       </div>
     </header>
     {error && <p className="error editor-error" role="alert">{error}</p>}
+    {liveFreestyle && <p className="note editor-note">Your Freestyle session is still running. Arena layout changes take effect the next time you open the map.</p>}
     {stored.local.personalBest && !sameCourse(stored.definition,draft) &&
       <p className="note editor-note">Saving this course change resets its personal best.</p>}
     <div className="editor-main">
@@ -1604,11 +1621,26 @@ function loadInitialLibrary():MapLibrary {
   return installed;
 }
 
-function App(){const[library,setLibrary]=useState(loadInitialLibrary),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'description'|'settings'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const {rooms,folders} = library;
+function LeaveFreestyleDialog({onCancel,onLeave}:{onCancel:()=>void;onLeave:()=>void}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(()=>{dialog.current?.showModal()},[]);
+  return <dialog ref={dialog} className="modal appearance" aria-labelledby="leave-freestyle-title"
+    onCancel={event=>{event.preventDefault();onCancel()}}>
+    <h2 id="leave-freestyle-title">End Freestyle session?</h2>
+    <p>Returning to Maps ends this session and clears the live arena.</p>
+    <div className="actions">
+      <button type="button" onClick={onCancel} autoFocus>Stay</button>
+      {button('Return to Maps',onLeave,'danger')}
+    </div>
+  </dialog>;
+}
+
+function App(){const[library,setLibrary]=useState(loadInitialLibrary),[selectedId,setSelectedId]=useState<string|null>(null),[screen,setScreen]=useState<'home'|'editor'|'game'>('home'),[returnScreen,setReturnScreen]=useState<'home'|'game'>('home'),[modal,setModal]=useState<'import'|'library-import'|'library-export'|'appearance'|'json'|'delete'|'description'|'settings'|'leave-freestyle'|null>(null),[message,setMessage]=useState(startupError),[importText,setImportText]=useState(''),[gameRun,setRun]=useState<SimulationState|null>(null),[recording,setRecording]=useState<TraceRecordingSession|null>(null),[time,setTime]=useState(0),[diagnosticsOpen,setDiagnosticsOpen]=useState(false),[displayMode,setDisplayMode]=useState<SnakeDisplayMode>('snake'),[legacyColors]=useState(loadColors),[actionMapId,setActionMapId]=useState<string|null>(null);const {rooms,folders} = library;
 const [folderDialog,setFolderDialog] = useState<FolderAction|null>(null);
 const [docsOpen,setDocsOpen] = useState(false);
 const [screenCamOpen,setScreenCamOpen] = useState(false);
 const [screenCam,setScreenCam] = useState(loadScreenCamSettings);
+const recordingClock = useRef(0);
 const gameMapRef = useRef<HTMLDivElement>(null);
 const pendingCaptures = useRef(new Set<'screen'|'map'>());
 const orderedMaps = [...rooms].sort((a,b)=>Number(b.local.starred === true) - Number(a.local.starred === true));
@@ -1620,6 +1652,10 @@ const arenaDimensions = chosen && formatArenaDimensions(chosen.definition.arena)
 const run = recording?.run ?? gameRun;
 const hudAccuracy = run?.trace ? (run.result ? traceAccuracy(run.trace) : liveTraceAccuracy(run.trace)) : null;
 const playing = screen==='game' || recording!==null;
+const clock = recording ? recordingClock : baseTimeRef;
+const session = run?.freestyleSession;
+const runClockActive = playing || (screen==='editor' && returnScreen==='game' && Boolean(session));
+const respawnCountdown = session?.respawn ? Math.max(0,Math.ceil(session.respawn.readyAt-time)) : 0;
 useEffect(()=>{
   if (!screenCam.enabled || !playing || !run) return;
   const capture = async (event:KeyboardEvent) => {
@@ -1648,9 +1684,9 @@ useEffect(()=>{
 },[screenCam,playing,run,colors,displayMode]);
 const [countdownRemaining,setCountdownRemaining] = useState(0);
 const frameDiagnostics = useRef<FrameDiagnostics>({fps:null,turnDelaysMs:[]});
-const resetRunClock = (next:SimulationState) => {
+const resetRunClock = (next:SimulationState,clock:{current:number}) => {
   const countdown = next.room.countdown ?? 0;
-  baseTimeRef.current = performance.now()/1000 + countdown;
+  clock.current = performance.now()/1000 + countdown;
   setCountdownRemaining(Math.ceil(countdown));
   setTime(0);
   frameDiagnostics.current = {fps:null,turnDelaysMs:[]};
@@ -1661,18 +1697,34 @@ const start = (map:StoredRoom|null = chosen) => {
   try {
     const next = createRun(map.definition);
     setSelectedId(map.id);
-    resetRunClock(next);
+    beginFreestyleSession(next);
+    resetRunClock(next,baseTimeRef);
     setRun(next);
     setScreen('game');
   } catch (error) {
     setMessage((error as Error).message);
   }
 };
+const leaveMap = () => {
+  if (session) setModal('leave-freestyle');
+  else setScreen('home');
+};
+const respawn = () => {
+  if (!run?.freestyleSession) {start();return;}
+  if (!run.result) return;
+  const now = performance.now()/1000-baseTimeRef.current;
+  advanceTo(run,now);
+  requestFreestyleRespawn(run);
+  advanceTo(run,now);
+  frameDiagnostics.current = {fps:null,turnDelaysMs:[]};
+  setTime(run.freestyleSession.time);
+  paintRunRef.current?.();
+};
 const startRecording:StartTraceRecording = (draft,apply) => {
   if (!chosen) return;
   try {
     const next = createTraceRecording(draft);
-    resetRunClock(next);
+    resetRunClock(next,recordingClock);
     setRecording({run:next,apply});
   } catch (error) {
     setMessage((error as Error).message);
@@ -1696,7 +1748,7 @@ const openEditor = (map:StoredRoom|null = chosen) => {
   setScreen('editor');
 };
 const finish = (s:SimulationState) => {
-  setTime(s.time);
+  setTime(s.freestyleSession?.time ?? s.time);
   if (s.recordedPath) {
     setRecording(current=>current?.run===s ? {...current} : current);
     return;
@@ -1709,7 +1761,7 @@ const finish = (s:SimulationState) => {
   update({...chosen,local:{...chosen.local,lastDeath,personalBest}});
 };
 const finishRecording = (timestamp = performance.now()) => {
-  const elapsed = timestamp/1000-baseTimeRef.current;
+  const elapsed = timestamp/1000-recordingClock.current;
   if (!recording || recording.run.result || elapsed < 0) return;
   endTraceRecording(recording.run,elapsed);
   paintRunRef.current?.();
@@ -1717,9 +1769,9 @@ const finishRecording = (timestamp = performance.now()) => {
   finish(recording.run);
 };
 useEffect(() => {
-  if (!playing || !run || run.result) return;
+  if (!runClockActive || !run || (run.result && !run.freestyleSession)) return;
 
-  const startedAt = baseTimeRef.current;
+  const startedAt = clock.current;
   let remaining = Math.ceil(run.room.countdown ?? 0);
   let lastUi = performance.now();
   let lastAccuracy = run.trace && liveTraceAccuracy(run.trace)?.toFixed(1);
@@ -1737,7 +1789,9 @@ useEffect(() => {
 
   const tick = (frameTime?:number) => {
     cancelScheduledTick();
-    if (run.result) return;
+    if (run.result && !run.freestyleSession) return;
+    const previousResult = run.result;
+    const previousLife = run.freestyleSession?.lifeStartedAt;
     const now = performance.now();
     const elapsed = now / 1000 - startedAt;
     const secondsLeft = Math.max(0,Math.ceil(-elapsed));
@@ -1752,7 +1806,7 @@ useEffect(() => {
     // Timers can be throttled in hidden tabs. Advance by the full elapsed
     // time so the simulator still sweeps the path and finds any collision.
     advanceTo(run,elapsed);
-    const paint = document.hidden ? null : paintRunRef.current;
+    const paint = document.hidden || !playing ? null : paintRunRef.current;
     if (paint) paint();
     if (paint && frameTime !== undefined) {
       if (fpsStart === null) fpsStart = frameTime;
@@ -1777,15 +1831,15 @@ useEffect(() => {
       // Skip turns during hidden-tab catch-up when no animation frame showed them.
       sampledTurnAt = run.lastTurnAt;
     }
-    if (run.result) {
+    if (run.result && run.result!==previousResult) {
       frameDiagnostics.current.fps = null;
       finish(run);
-      return;
     }
-    if (!document.hidden) {
+    if (run.result && !run.freestyleSession) return;
+    if (!document.hidden && playing) {
       const accuracy = run.trace && liveTraceAccuracy(run.trace)?.toFixed(1);
-      if (accuracy !== lastAccuracy || now - lastUi >= 100) {
-        setTime(run.time);
+      if (previousLife!==run.freestyleSession?.lifeStartedAt || accuracy!==lastAccuracy || now-lastUi>=100) {
+        setTime(run.freestyleSession?.time ?? run.time);
         lastAccuracy = accuracy;
         lastUi = now;
       }
@@ -1803,12 +1857,12 @@ useEffect(() => {
     frameCount = 0;
     frameDiagnostics.current.fps = null;
     // A collision may already have been recorded by a hidden-tab tick.
-    if (run.result) {
+    if (run.result && !run.freestyleSession) {
       if (!document.hidden) paintRunRef.current?.();
       return;
     }
     tick();
-    if (!document.hidden && !run.result) setTime(run.time);
+    if (!document.hidden && playing) setTime(run.freestyleSession?.time ?? run.time);
   };
 
   scheduleTick();
@@ -1817,17 +1871,17 @@ useEffect(() => {
     cancelScheduledTick();
     document.removeEventListener('visibilitychange', visibilityChanged);
   };
-},[playing,run]);
+},[clock,playing,run,runClockActive]);
 useEffect(()=>{
   if (!playing || !run) return;
   const heldShift = new Set<string>();
   const isShift = (event:KeyboardEvent) => event.code==='ShiftLeft' || event.code==='ShiftRight';
   const setBoost = (held:boolean,timeStamp:number) => queueManualBoost(
-    run,held,Math.max(0,timeStamp/1000-baseTimeRef.current),
+    run,held,Math.max(0,timeStamp/1000-clock.current),
   );
   const press = (event:KeyboardEvent) => {
     if (run.result || !isShift(event) || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable=true]')) return;
+    if (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable=true],dialog')) return;
     if (!heldShift.size) setBoost(true,event.timeStamp);
     heldShift.add(event.code);
   };
@@ -1853,7 +1907,7 @@ useEffect(()=>{
     window.removeEventListener('blur',clearBoost);
     document.removeEventListener('visibilitychange',releaseWhenHidden);
   };
-},[playing,run]);
+},[clock,playing,run]);
 useEffect(()=>{
   const key = (e:KeyboardEvent) => {
     if (modal) return;
@@ -1878,13 +1932,13 @@ useEffect(()=>{
     const map:Record<string,Direction> = {ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right'};
     if (!run.result && map[e.code]) {
       e.preventDefault();
-      const elapsed = e.timeStamp/1000-baseTimeRef.current;
+      const elapsed = e.timeStamp/1000-clock.current;
       if (!e.repeat && elapsed >= 0) queueDirection(run,map[e.code],elapsed);
       return;
     }
     if (!recording && e.code==='KeyM' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
       e.preventDefault();
-      setScreen('home');
+      leaveMap();
       return;
     }
     if (!run.result || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -1896,7 +1950,7 @@ useEffect(()=>{
     if (recording) return;
     switch (e.code) {
       case 'Enter':
-        if (!target.closest('button')) { e.preventDefault(); start(); }
+        if (!target.closest('button')) { e.preventDefault(); respawn(); }
         break;
       case 'KeyE': e.preventDefault(); openEditor(); break;
       case 'KeyP': e.preventDefault(); openPlayerSettings(); break;
@@ -1905,7 +1959,7 @@ useEffect(()=>{
   };
   window.addEventListener('keydown',key);
   return ()=>window.removeEventListener('keydown',key);
-},[playing,modal,run,recording,chosen,screen]);
+},[clock,playing,modal,run,recording,chosen,screen]);
 const importRoom=(text:string)=>{try{const r=makeStored(validateRoom(JSON.parse(text))),next=[...rooms,r];if(save(next)){setSelectedId(r.id);setModal(null);setImportText('');setMessage('Map imported')}}catch(e){setMessage((e as Error).message)}};const actionMap = rooms.find(map=>map.id===actionMapId);
 const openMapDialog = (map:StoredRoom, kind:'json'|'delete'|'description'|'settings') => {
   setActionMapId(map.id);
@@ -1924,8 +1978,12 @@ const saveDefinition = (map:StoredRoom, definition:RoomDefinition) => {
   if (!update(saved)) return false;
   const returningToRun = screen==='game' || (screen==='editor' && returnScreen==='game');
   if (returningToRun && run && map.id===chosen?.id && run.mode===modeFor(definition)) {
-    if (run.room.startingScore!==definition.startingScore) start(saved);
+    if (!run.freestyleSession && run.room.startingScore!==definition.startingScore) start(saved);
     else {
+      if (run.freestyleSession) {
+        const {startingScore,latencyMs,speedMultiplier,countdown,playerSpawnMode} = definition;
+        Object.assign(run.room,{startingScore,latencyMs,speedMultiplier,countdown,playerSpawnMode});
+      }
       run.room.playerLayer = definition.playerLayer;
       const styles = new Map(definition.obstacles.map(obstacle=>[obstacle.id,obstacle]));
       run.room.obstacles = run.room.obstacles.map(obstacle=>{
@@ -2107,11 +2165,18 @@ return <>
         closeMapDialog();
       }
     }}/>}
+  {modal==='leave-freestyle' && <LeaveFreestyleDialog onCancel={()=>setModal(null)} onLeave={()=>{
+    setModal(null);
+    setRun(null);
+    setScreen('home');
+  }}/>}
   {screen==='editor' && chosen && <div hidden={recording!==null}>
     <Editor key={chosen.id} stored={chosen} colors={colors} displayMode={displayMode} onRecordTrace={startRecording}
+      liveFreestyle={returnScreen==='game' && Boolean(gameRun?.freestyleSession)}
       onSave={definition=>{
         if (saveDefinition(chosen,definition)) {
-          setScreen(modeFor(chosen.definition)===modeFor(definition) ? returnScreen : 'home');
+          setScreen((returnScreen==='game' && gameRun?.freestyleSession) ||
+            modeFor(chosen.definition)===modeFor(definition) ? returnScreen : 'home');
         }
       }} onCancel={()=>setScreen(returnScreen)}/>
   </div>}
@@ -2128,7 +2193,7 @@ return <>
       {run.passiveTargets &&
         <div><dt>Bots active:</dt><dd>{run.passiveTargets.filter(({snake})=>!snake.result).length}/{run.passiveTargets.length}</dd></div>}
       {!recording && (run.mode==='survival' || run.result) &&
-        <div><dt>Time:</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
+        <div><dt>Time:</dt><dd>{((run.result?.elapsed ?? time)-(session?.lifeStartedAt ?? 0)).toFixed(2)} <small>s</small></dd></div>}
     </dl>
     <aside className={`game-overlay${run.result ? ' game-overlay-expanded' : ''}`} aria-label="Run controls">
       <header className="game-hud">
@@ -2138,7 +2203,7 @@ return <>
           <button type="button" aria-keyshortcuts="I" aria-expanded={diagnosticsOpen} aria-controls="game-diagnostics"
             onClick={()=>setDiagnosticsOpen(open=>!open)}>Diagnostics <em>(I)</em></button>
           {run.result && button('Colors',()=>setModal('appearance'),'','C')}
-          {!recording && button('Maps',()=>setScreen('home'),'','M')}
+          {!recording && button('Maps',leaveMap,'','M')}
           {recording && !run.result && <>
             <button type="button" className="primary" aria-keyshortcuts="Space" disabled={countdownRemaining>0}
               onClick={()=>finishRecording()}>Finish trace <em>(Space)</em></button>
@@ -2159,15 +2224,19 @@ return <>
         </div>
       </section>}
       {!recording && run.result && <section className="outcome">
-        {run.passiveTargets && run.result.kind==='death' && <p role="status">{run.result.detail==='opponent' && run.passiveTargets.some(({snake})=>snake.snakeId===run.result?.opponentId &&
+        {(session || run.passiveTargets) && run.result.kind==='death' && <p role="status">{!session && run.result.detail==='opponent' && run.passiveTargets?.some(({snake})=>snake.snakeId===run.result?.opponentId &&
               snake.result?.elapsed===run.result?.elapsed) ? 'Both snakes crashed.'
           : run.result.detail==='opponent' ? 'You hit the target.' : 'You crashed.'}</p>}
         {run.trace && <p className="trace-legend">
           <span><i aria-hidden="true" style={{borderColor:colors.targetPath,borderTopStyle:'dashed'}}/>Target path</span>
           <span><i aria-hidden="true" style={{borderColor:colors.traveledPath}}/>Your path</span>
         </p>}
+        {session && <p className="note" role="status">{session.respawn ?
+          respawnCountdown>0 ? `Respawning in ${respawnCountdown}…` : 'Waiting for a clear spawn…'
+          : 'The Freestyle session is still running.'}</p>}
         <div className="actions compact">
-          {button('Respawn',()=>start(),'primary','Enter')}
+          <button type="button" className="primary" aria-keyshortcuts="Enter" disabled={Boolean(session?.respawn)}
+            onClick={respawn}>Respawn <em>(Enter)</em></button>
           {button('Reset view',()=>resetRunViewRef.current?.(),'','R')}
           {button('Edit map',()=>openEditor(),'','E')}
           {button('Player settings',()=>openPlayerSettings(),'','P')}
