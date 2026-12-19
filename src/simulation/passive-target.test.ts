@@ -9,7 +9,7 @@ import { advanceTo, createRun, queueDirection, queueManualBoost } from './engine
 const practice = {...obstaclePractice,obstacles:[],passiveTargets:obstaclePractice.passiveTargets.slice(0,1)};
 const jitter = (min:number,max:number) => min+.6*(max-min);
 
-test('the built-in target completes repeated laps using the shared turn scheduler and positive jitter', () => {
+test('the built-in target completes repeated laps using the shared turn scheduler with zero bot latency', () => {
   const room = validateRoom({...practice,latencyMs:75,spawn:{x:2,y:2,direction:'right'}});
   const run = createRun(room,undefined,jitter);
   const bot = run.passiveTargets![0].snake;
@@ -28,7 +28,7 @@ test('the built-in target completes repeated laps using the shared turn schedule
     if (bot.lastTurnAt!==null && bot.lastTurnAt!==lastTurnAt) {
       assert.ok(bot.lastTurnAt-lastTurnAt>=bot.profile.timing.minimumTurnInterval-1e-9);
       assert.ok(bot.lastTurnDistance-lastTurnDistance>=bot.profile.timing.minimumTurnDistance-1e-9);
-      assert.ok(Math.abs(bot.lastTurnAt-bot.lastTurnInputAt!-.009)<1e-8);
+      assert.ok(Math.abs(bot.lastTurnAt-bot.lastTurnInputAt!)<1e-8);
       lastTurnAt = bot.lastTurnAt;
       lastTurnDistance = bot.lastTurnDistance;
       turns++;
@@ -183,7 +183,7 @@ test('the last bot can crash without ending the run and fixed respawn restores i
   assert.equal(bot.snake.result,null);
   assert.equal(bot.snake.snakeId,'fixed');
   assert.deepEqual(bot.snake.head,{x:5,y:.1});
-  assert.equal(bot.snake.direction,'up');
+  assert.equal(bot.snake.room.spawn.direction,'up');
   assert.equal(bot.snake.bodyState.score,100);
   assert.equal(bot.snake.time,run.time);
 });

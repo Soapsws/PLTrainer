@@ -612,7 +612,9 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const [sel,setSel] = useState<string|null>(null);
   const [goalSelected,setGoalSelected] = useState(false);
   const [botId,setBotId] = useState<string|null>(null);
-  const [placingBot,setPlacingBot] = useState(false);
+  const [placementPicker,setPlacementPicker] = useState<'bot'|'obstacle'|null>(null);
+  const newObjectHeading = useRef<HTMLHeadingElement>(null);
+  const focusNewObject = useRef(false);
   const [spawnSelected,setSpawnSelected] = useState(false);
   const [groupKeys,setGroupKeys] = useState<string[]>([]);
   const [arenaSelected,setArenaSelected] = useState(false);
@@ -638,26 +640,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const selected = draft.obstacles.find(wall=>wall.id===sel);
   const selectedBot = draft.bots?.find(bot=>bot.id===botId);
   const selectedIsSegment = selected?.kind==='snake-segment';
-  const addWall = (kind?:Obstacle['kind']) => {
-    if (draft.obstacles.length>=500) return;
-    const id = crypto.randomUUID();
-    change(room=>{
-      const {width,height} = room.arena;
-      const box = kind==='snake-segment'
-        ? {width:Math.min(4,width),height:minSnakeThickness}
-        : {width:Math.min(2,width),height:Math.min(4,height)};
-      const wall = fitObstacle({id,boostable:true,kind,...box,x:(width-box.width)/2,y:(height-box.height)/2},room.arena);
-      if (wall) room.obstacles.push(wall);
-    });
-    setComponentMenu(null);
-    setGroupKeys([]);
-    tools.selectHotspot('');
-    setSel(id);
-    setBotId(null);
-    setPlacingBot(false);
-    setGoalSelected(false);
-    setSpawnSelected(false);
-  };
   const editSelectedWall = (edit:(wall:Obstacle)=>Obstacle) => change(room=>{
     const index = room.obstacles.findIndex(wall=>wall.id===sel);
     if (index<0) return;
@@ -693,12 +675,56 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     tools.selectHotspot(single?.kind==='hotspot' ? single.value.id : '');
     setGoalSelected(single?.kind==='goal');
     setBotId(single?.kind==='bot' ? single.value.id : null);
-    setPlacingBot(false);
+    setPlacementPicker(null);
     setSpawnSelected(single?.kind==='spawn');
   };
   const [copiedItem,setCopiedItem] = useState<MapClipboardItem|null>(null);
   const [componentMenu,setComponentMenu] = useState<ComponentMenu|null>(null);
   const componentMenuRef = useRef<HTMLDivElement>(null);
+  const createObject = (type:BotDefinition['type']|'wall'|'snake-segment') => {
+    const id = crypto.randomUUID();
+    const {width,height} = draft.arena;
+    const botCount = draft.bots?.length ?? 0;
+    const shape = type==='snake-segment' ? {width:Math.min(4,width),height:minSnakeThickness}
+      : {width:Math.min(2,width),height:Math.min(4,height)};
+    if (type==='passive-heuristic' ? botCount>=maxBots : draft.obstacles.length>=500 || shape.height>height) return;
+    const prototype:MapObject = type==='passive-heuristic'
+      ? {kind:'bot',value:{id,type,x:width/2,y:height/2,direction:'right',spawnMode:'fixed',
+        respawnDelay:defaultBotRespawnDelay,startingScore:0}}
+      : {kind:'wall',value:{id,boostable:true,kind:type==='snake-segment' ? type : undefined,...shape,
+        x:(width-shape.width)/2,y:(height-shape.height)/2}};
+    // Prefer the center and try nearby points before moving toward the edges.
+    const fractions = [.5,.4,.6,.3,.7,.2,.8,.1,.9];
+    const candidates = fractions.flatMap(x=>fractions.map(y=>({x:x*width,y:y*height})))
+      .sort((a,b)=>Math.hypot(a.x/width-.5,a.y/height-.5)-Math.hypot(b.x/width-.5,b.y/height-.5));
+    let placed:MapObject|undefined;
+    for (const point of candidates) {
+      const object = placeObjects(draft,[prototype],point)?.[0];
+      if (object?.kind==='wall' && draft.obstacles.some(wall=>wall.x===object.value.x && wall.y===object.value.y &&
+          wall.width===object.value.width && wall.height===object.value.height && (wall.rotation ?? 0)===0)) continue;
+      if (object) {placed=object;break}
+    }
+    if (!placed || (placed.kind!=='bot' && placed.kind!=='wall')) {
+      setError(type==='passive-heuristic' ? 'No clear spot was found for the bot.' : 'No clear spot was found for the obstacle.');
+      return;
+    }
+    const object = placed;
+    change(room=>{
+      if (object.kind==='bot') (room.bots ??= []).push(object.value);
+      else room.obstacles.push(object.value);
+    });
+    focusNewObject.current = true;
+    selectObjects([object]);
+    setComponentMenu(null);
+    setError('');
+  };
+  useEffect(()=>{
+    if (!focusNewObject.current || !newObjectHeading.current) return;
+    focusNewObject.current = false;
+    newObjectHeading.current.scrollIntoView({block:'nearest'});
+    newObjectHeading.current.focus({preventScroll:true});
+  },[sel,botId]);
+
   const pastePoint = componentMenu?.kind==='paste' ? componentMenu.point : null;
   const wallPlacement = pastePoint && copiedItem?.kind==='wall' ? wallPasteAt(draft,copiedItem.data,pastePoint) : null;
   const hotspotPlacement = pastePoint && copiedItem?.kind==='hotspot' ? hotspotPasteAt(draft,copiedItem.data,pastePoint) : null;
@@ -721,7 +747,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     return wall && {kind:'wall',value:wall};
   };
   const openComponentMenu = (point:Point, worldPerPixel:number, client:Point, secondary:boolean) => {
-    if (placingBot) return;
     if (secondary) setArenaSelected(false);
     const hit = objectAt(point,worldPerPixel);
     if (groupObjects.length && !secondary) return;
@@ -841,7 +866,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setComponentMenu(null);
     setJson(null);
     setBotId(null);
-    setPlacingBot(false);
+    setPlacementPicker(null);
     setMode('json');
     setError('');
   };
@@ -876,7 +901,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const confirmModeChange = () => {
     if (!pendingMode) return;
     setBotId(null);
-    setPlacingBot(false);
+    setPlacementPicker(null);
     setComponentMenu(null);
     setGoalSelected(false);
     setSpawnSelected(false);
@@ -912,19 +937,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       : hotspotEdge ? 'nwse-resize' : undefined;
     if (kind==='down') {
       gesture.current = Symbol();
-      if (placingBot) {
-        const bot:BotDefinition = {id:crypto.randomUUID(),type:'passive-heuristic',...point,direction:'right',
-          spawnMode:'fixed',respawnDelay:defaultBotRespawnDelay,startingScore:0};
-        const object = {kind:'bot',value:bot} as const;
-        if (!objectsClearSpawn(draft,[object])) {
-          setError('Choose a clear location inside the arena for the bot.');
-          return 'crosshair';
-        }
-        change(room=>{(room.bots ??= []).push(bot)});
-        selectObjects([object]);
-        setError('');
-        return 'crosshair';
-      }
       if (widgetCursor) setComponentMenu(null);
       if (onRotate && widget) {
         const initialAngle = rotationObjects.length===1 ? selected?.rotation ?? 0 : 0;
@@ -1072,7 +1084,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
 
     const active = drag.current;
     if (!active) {
-      if (placingBot) return 'crosshair';
       if (onSpawn || botAt(point,worldPerPixel)) return 'move';
       return border ? 'pointer' : undefined;
     }
@@ -1200,7 +1211,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           event.metaKey || event.ctrlKey || event.altKey || editorRef.current?.closest('[hidden]')) return;
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],dialog')) return;
       if (event.key==='Escape') {
-        if (!groupKeys.length && !arenaSelected && !spawnSelected && !selectedBot && !placingBot) return;
+        if (!groupKeys.length && !arenaSelected && !spawnSelected && !selectedBot && !placementPicker) return;
         selectObjects([]);
       } else if (groupObjects.length) {
         deleteSelection();
@@ -1237,7 +1248,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     drag.current = null;
     gesture.current = undefined;
     setBotId(null);
-    setPlacingBot(false);
+    setPlacementPicker(null);
     setRotationDrag(null);
     setArenaResize(null);
     setSel(null);
@@ -1317,7 +1328,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           onMapClick={mode==='visual' ? openComponentMenu : undefined}
           onSelectionBox={mode==='visual' ? onSelectionBox : undefined}/>
         <div className="map-caption">
-          <span aria-live="polite">{placingBot ? 'Click the map to place a bot.' : mode==='visual' && copiedItem && canPaste ?
+          <span aria-live="polite">{mode==='visual' && copiedItem && canPaste ?
             `Copied ${componentName(copiedItem)}. Click empty space to place a copy.` :
             'Scroll to zoom · drag empty space to pan · Shift-click or right-drag to select'}</span>
         </div>
@@ -1385,12 +1396,11 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             }))}
           </>}
           <h3>Bots</h3>
-          <button type="button" disabled={(draft.bots?.length ?? 0)>=maxBots} aria-pressed={placingBot} onClick={()=>{
-            selectObjects([]);
-            setComponentMenu(null);
-            setError('');
-            setPlacingBot(!placingBot);
-          }}>{placingBot ? 'Cancel placement' : 'Place bot'}</button>
+          {placementPicker==='bot' ? <div className="placement-picker" role="group" aria-label="Bot types">
+            <button type="button" className="placement-option" autoFocus onClick={()=>createObject('passive-heuristic')}>Passive Heuristic</button>
+            {button('Cancel',()=>setPlacementPicker(null))}
+          </div> : <button type="button" className="side-brackets" disabled={(draft.bots?.length ?? 0)>=maxBots}
+            onClick={()=>setPlacementPicker('bot')}>Place Bot</button>}
           {Boolean(draft.bots?.length) && <label>Bot
             <select value={selectedBot?.id ?? ''} onChange={event=>{
               const bot = draft.bots?.find(bot=>bot.id===event.currentTarget.value);
@@ -1401,7 +1411,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             </select>
           </label>}
           {selectedBot && <div className="selected" key={selectedBot.id}>
-            <h4>Passive Heuristic Bot</h4>
+            <h4 ref={newObjectHeading} tabIndex={-1}>Passive Heuristic Bot</h4>
             <div className="field-grid">
               <CommitNumberField label="Bot spawn X" value={selectedBot.x} onCommit={x=>editBot({x})}/>
               <CommitNumberField label="Bot spawn Y" value={selectedBot.y} onCommit={y=>editBot({y})}/>
@@ -1426,15 +1436,16 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             }}/>
             {button('Delete bot',deleteBot,'','Backspace')}
           </div>}
-          <h3>Walls</h3>
-          <div className="actions">
-            {button('Add wall',()=>addWall(),'primary')}
-            <button type="button" disabled={draft.arena.height<minSnakeThickness} onClick={()=>addWall('snake-segment')}>
-              Add snake segment
-            </button>
-          </div>
+          <h3>Obstacles</h3>
+          {placementPicker==='obstacle' ? <div className="placement-picker" role="group" aria-label="Obstacle types">
+            <button type="button" className="placement-option" autoFocus onClick={()=>createObject('wall')}>Add Wall</button>
+            <button type="button" className="placement-option" disabled={draft.arena.height<minSnakeThickness}
+              onClick={()=>createObject('snake-segment')}>Add Snake Segment</button>
+            {button('Cancel',()=>setPlacementPicker(null))}
+          </div> : <button type="button" className="side-brackets" disabled={draft.obstacles.length>=500}
+            onClick={()=>setPlacementPicker('obstacle')}>Place Obstacle</button>}
           {selected&&<div className="selected">
-            <h4>{selectedIsSegment ? 'Selected snake segment' : 'Selected wall'}</h4>
+            <h4 ref={newObjectHeading} tabIndex={-1}>{selectedIsSegment ? 'Selected snake segment' : 'Selected wall'}</h4>
             <RectFields value={selected} snakeSegment={selectedIsSegment} onChange={(k,n)=>{
               if (selectedIsSegment && k==='height') editSelectedWall(wall=>{
                 const height = Math.max(minSnakeThickness,Math.min(maxSnakeThickness,n));

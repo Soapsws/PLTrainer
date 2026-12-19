@@ -89,7 +89,7 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
 }
 function createBot(player:SimulationState,definition:BotDefinition,{x,y,direction}:SpawnPoint) {
   const snake = createRun({...player.room,mode:'freestyle',goal:null,bots:undefined,food:undefined,latencyMs:0,
-    startingScore:definition.startingScore,spawn:{x,y,direction}},player.profile,player.sampleTurnJitter);
+    startingScore:definition.startingScore,spawn:{x,y,direction}},player.profile,()=>0);
   snake.isBot = true;
   snake.snakeId = definition.id;
   snake.time = player.time;
@@ -294,8 +294,7 @@ function previewTarget(target:SimulationState,seen:VisibleSnake[],turns:PlannedT
   const end = start+passiveTargetLookahead;
   const probe:SimulationState = {...target,body:target.body.slice(),turns:[],pending:[],result:null,
     rubbing:target.rubbing && {...target.rubbing},bodyState:{...target.bodyState,food:[],collectedFood:[]},
-    hotspots:target.hotspots.map(schedule=>({...schedule,random:()=>.5})),
-    sampleTurnJitter:(_min,max)=>max};
+    hotspots:target.hotspots.map(schedule=>({...schedule,random:()=>.5}))};
   for (const {direction,after} of turns) queueDirection(probe,direction,start+after);
 
   // Predict continued movement from the visible heading and speed. The policy never reads future player inputs.
