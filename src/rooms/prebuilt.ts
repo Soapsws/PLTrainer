@@ -9,7 +9,11 @@ import passiveTargetPractice from './prebuilt/passive-target-practice.json' with
 
 const folder = {id:'prebuilt-maps',name:'Pre-Built Maps'};
 
-export type PrebuiltMap = {id:string; definition:RoomDefinition; previousStartingScore?:number};
+type MapLayout = Pick<RoomDefinition,'arena'|'spawn'|'obstacles'|'passiveTargets'>;
+export type PrebuiltMap = {id:string; definition:RoomDefinition; previousStartingScore?:number;
+  layoutUpdate?:{id:string; previous:MapLayout}};
+const layoutFor = ({arena,spawn,obstacles,passiveTargets}:RoomDefinition):MapLayout => ({arena,spawn,obstacles,passiveTargets});
+const targetPractice = validateRoom(passiveTargetPractice);
 
 // Keep IDs stable once published. New entries are installed independently.
 export const prebuiltMaps:readonly PrebuiltMap[] = [
@@ -17,7 +21,8 @@ export const prebuiltMaps:readonly PrebuiltMap[] = [
   {id:'prebuilt:corridor-navigation-1',definition:validateRoom(corridorNavigation)},
   {id:'prebuilt:small-canvas-fast-line',definition:validateRoom(smallCanvasFastLine),previousStartingScore:6600},
   {id:'prebuilt:hotspot-grid',definition:validateRoom(hotspotGrid)},
-  {id:'prebuilt:passive-target-practice',definition:validateRoom(passiveTargetPractice)},
+  {id:'prebuilt:passive-target-practice',definition:targetPractice,layoutUpdate:{id:'obstacle-course',
+    previous:{...layoutFor(targetPractice),obstacles:[],passiveTargets:targetPractice.passiveTargets!.slice(0,1)}}},
 ];
 
 export function installPrebuiltMaps(library:MapLibrary, pack=prebuiltMaps):MapLibrary {
@@ -33,6 +38,15 @@ export function installPrebuiltMaps(library:MapLibrary, pack=prebuiltMaps):MapLi
     installed.add(update);
     rooms = rooms.map(room=>room.id===id && room.definition.startingScore===previousStartingScore
       ? {...room,definition:{...room.definition,startingScore:definition.startingScore}} : room);
+  }
+  for (const {id,definition,layoutUpdate} of pack) {
+    if (!layoutUpdate) continue;
+    const update = `${id}:layout:${layoutUpdate.id}`;
+    if (installed.has(update)) continue;
+    installed.add(update);
+    const previous = JSON.stringify(layoutUpdate.previous);
+    rooms = rooms.map(room=>room.id===id && JSON.stringify(layoutFor(room.definition))===previous
+      ? {...room,definition:{...room.definition,...layoutFor(definition)}} : room);
   }
   if (!pending.length && installed.size===installedCount) return library;
 

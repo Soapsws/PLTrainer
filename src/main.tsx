@@ -541,7 +541,7 @@ function ModeChangeDialog({draft,next,onCancel,onConfirm}:{
   const vertices = draft.trace?.length ?? 0;
   const hotspots = draft.hotspots?.length ?? 0;
   const removal = {
-    freestyle:draft.passiveTarget ? 'The passive target will be removed.' : null,
+    freestyle:draft.passiveTargets?.length ? 'The passive targets will be removed.' : null,
     navigation:draft.goal ? 'The navigation goal will be removed.' : null,
     tracer:vertices || draft.goal ? 'The target trace and its end box will be removed.' : null,
     survival:hotspots ? `${hotspots} ${hotspots===1 ? 'hotspot' : 'hotspots'} will be removed.` : null,
@@ -1734,7 +1734,7 @@ return <>
               <dd>{arenaDimensions} world units</dd>
             </div>}
             <div><dt>Starting score</dt><dd>{(chosen.definition.startingScore ?? 0).toLocaleString()} pts</dd></div>
-            {chosen.definition.passiveTarget && <div><dt>Opponent</dt><dd>Passive target</dd></div>}
+            {chosen.definition.passiveTargets?.length ? <div><dt>Opponents</dt><dd>{chosen.definition.passiveTargets.length} passive {chosen.definition.passiveTargets.length===1 ? 'target' : 'targets'}</dd></div> : null}
             <div><dt>Additional latency</dt><dd>{(chosen.definition.latencyMs ?? 0).toLocaleString()} ms</dd></div>
             {chosenBest && <div><dt>{chosenBest.label}</dt><dd>{chosenBest.value==='—' ? 'No runs yet' : chosenBest.value}</dd></div>}
           </dl>
@@ -1800,6 +1800,8 @@ return <>
     <dl className="game-status" aria-label="Run stats">
       {run.mode!=='tracer' && <div className="game-primary-stat"><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>}
       {run.trace && <div className="game-primary-stat"><dt>Accuracy:</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
+      {(run.passiveTargets?.length ?? 0)>1 &&
+        <div><dt>Targets left:</dt><dd>{run.passiveTargets!.filter(({snake})=>!snake.result).length}</dd></div>}
       {!recording && (run.mode==='survival' || run.result) &&
         <div><dt>Time:</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
     </dl>
@@ -1832,9 +1834,11 @@ return <>
         </div>
       </section>}
       {!recording && run.result && <section className="outcome">
-        {run.passiveTarget && <p role="status">{run.result.detail==='target-cut-off' ? 'You cut off the target.'
+        {run.passiveTargets && <p role="status">{run.result.kind==='completed' && run.passiveTargets.length>1 ? 'All targets are out.'
+          : run.result.detail==='target-cut-off' ? 'You cut off the target.'
           : run.result.detail==='target-crashed' ? 'The target crashed.'
-          : run.result.detail==='opponent' && run.passiveTarget.snake.result ? 'Both snakes crashed.'
+          : run.result.detail==='opponent' && run.passiveTargets.some(({snake})=>snake.snakeId===run.result?.opponentId &&
+              snake.result?.elapsed===run.result?.elapsed) ? 'Both snakes crashed.'
           : run.result.detail==='opponent' ? 'You hit the target.' : 'You crashed.'}</p>}
         {run.trace && <p className="trace-legend">
           <span><i aria-hidden="true" style={{borderColor:colors.targetPath,borderTopStyle:'dashed'}}/>Target path</span>

@@ -6,7 +6,18 @@
   "startingScore": 400,
   "arena": {"width": 24, "height": 18},
   "spawn": {"x": 4, "y": 8, "direction": "right"},
-  "obstacles": [],
+  "obstacles": [
+    {"id":"upper-wall","x":11.5,"y":3.6,"width":0.7,"height":2.9,"boostable":true},
+    {"id":"east-wall","x":17.2,"y":10.8,"width":2.6,"height":0.65,"boostable":false},
+    {"id":"angled-wall","x":8.8,"y":11.6,"width":2.7,"height":0.65,"rotation":18,"boostable":true},
+    {"id":"horizontal-snake","x":6.2,"y":8.9,"width":4.3,"height":0.1,"kind":"snake-segment","boostable":true},
+    {"id":"vertical-snake","x":17,"y":6.5,"width":4.4,"height":0.135,"rotation":90,"kind":"snake-segment","boostable":true},
+    {"id":"angled-snake","x":13.3,"y":6.2,"width":3,"height":0.1,"rotation":35,"kind":"snake-segment","boostable":false}
+  ],
   "goal": null,
-  "passiveTarget": {"loop": {"x": 8, "y": 5, "width": 8, "height": 7}, "startingScore": 400}
+  "passiveTargets": [
+    {"loop":{"x":8,"y":5,"width":8,"height":7},"startingScore":400},
+    {"loop":{"x":13,"y":9,"width":7,"height":6},"startingScore":400},
+    {"loop":{"x":4,"y":3,"width":7,"height":7},"startingScore":400}
+  ]
 }

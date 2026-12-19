@@ -41,14 +41,14 @@ export function bestAfterRun(current: PersonalBest|undefined, run: SimulationSta
 export function sameCourse(a: RoomDefinition, b: RoomDefinition) {
   const course = (room:RoomDefinition) => {
     const mode = modeFor(room);
-    const {arena,spawn,obstacles,goal,food,trace,hotspots,passiveTarget} = room;
+    const {arena,spawn,obstacles,goal,food,trace,hotspots,passiveTargets} = room;
     return {
       mode,arena,spawn:mode==='tracer' ? undefined : spawn,obstacles,goal,food:food ?? [],trace:trace ?? [],
       startingScore:room.startingScore ?? 0,
       latencyMs:room.latencyMs ?? 0,
       speedMultiplier:room.speedMultiplier ?? 1,
       traceDifficulty:mode==='tracer' ? room.traceDifficulty ?? defaultTraceDifficulty : undefined,
-      hotspots:hotspots ?? [],passiveTarget,
+      hotspots:hotspots ?? [],passiveTargets,
     };
   };
   return JSON.stringify(course(a)) === JSON.stringify(course(b));

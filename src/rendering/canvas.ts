@@ -12,7 +12,7 @@ import { paintGoal, paintMode, paintTraceRecording, type EditorOverlay } from '.
 export type SnakeDisplayMode = 'snake' | 'both' | 'xray';
 
 export type Transform={scale:number;ox:number;oy:number};
-const targetColor = '#ff9b72';
+const targetColors = ['#ff9b72','#df9cff','#ffcf72'];
 
 function drawHead(ctx: CanvasRenderingContext2D, body: readonly Point[], width: number) {
   ctx.fillStyle = '#ffffff';
@@ -160,32 +160,33 @@ if (!run && (!tracer || appearance?.editor)) {
   ctx.lineTo(spawn.x+heading.x*.9,spawn.y+heading.y*.9);
   ctx.stroke();
 }
-if (!run && room.passiveTarget) {
-  const {x,y} = room.passiveTarget.loop;
-  ctx.fillStyle = targetColor;
+if (!run) for (const [index,{loop:{x,y}}] of (room.passiveTargets ?? []).entries()) {
+  ctx.fillStyle = targetColors[index%targetColors.length];
   ctx.beginPath();
   ctx.arc(x,y,Math.max(.14,4*modePixel),0,Math.PI*2);
   ctx.fill();
 }
 if (run) {
-  const target = run.passiveTarget?.snake;
+  const targets = run.passiveTargets?.map(({snake},index)=>({snake,color:targetColors[index%targetColors.length],
+    width:snake.profile.growth.thicknessForLength(snake.bodyState.targetLength)})) ?? [];
   const width = run.profile.growth.thicknessForLength(run.bodyState.targetLength);
-  const targetWidth = target?.profile.growth.thicknessForLength(target.bodyState.targetLength);
   const displayMode = appearance?.displayMode ?? 'snake';
   const dpr = appearance?.devicePixelRatio ?? 1;
-  if (target && targetWidth!==undefined) {
-    paintSnake(ctx,target,t,targetWidth,displayMode,dpr,colors.wallBorder,targetColor,targetColor,'#fff0e2',
-      {width,color:colors.body});
+  const sourceStyle = (snake:SimulationState) => snake.activeBoost?.kind!=='snake' ? undefined
+    : snake.activeBoost.id===run.snakeId ? {width,color:colors.body}
+    : targets.find(target=>target.snake.snakeId===snake.activeBoost?.id);
+  for (const {snake,color,width} of targets) {
+    if (!snake.result) paintSnake(ctx,snake,t,width,displayMode,dpr,colors.wallBorder,color,color,'#fff0e2',sourceStyle(snake));
   }
   paintSnake(ctx,run,t,width,displayMode,dpr,colors.wallBorder,colors.body,colors.tracer,colors.tracerHead,
-    targetWidth===undefined ? undefined : {width:targetWidth,color:targetColor});
+    sourceStyle(run));
 
   paintFoodPull(ctx,run);
   if (traceReview) paintMode(ctx,room,run,modePixel,colors,appearance?.editor);
   if (run.recordedPath) paintTraceRecording(ctx,run,modePixel,colors.traveledPath);
 
-  const crash = run.result?.kind === 'death' ? run.result : target?.result;
-  if (crash?.kind === 'death') {
+  const crashes = [run.result,...targets.map(({snake})=>snake.result)];
+  for (const crash of crashes) if (crash?.kind === 'death') {
     const {x,y} = crash.position;
     const radius = 5 * modePixel;
     ctx.save();

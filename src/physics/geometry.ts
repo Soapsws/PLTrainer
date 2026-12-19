@@ -1,6 +1,6 @@
 import type { Direction, Obstacle, Point, Rect } from '../domain/model.ts';
 import { obstacleCorners, obstacleEpsilon, obstacleLocal, rectCenter, snakeSegmentLine } from '../domain/obstacles.ts';
-import type { BoostSource, CornerEligibility, Hit, Motion } from './profile.ts';
+import type { BoostSource, CornerEligibility, Hit, Motion, SnakeSurface } from './profile.ts';
 
 /** First inclusive intersection of a point's swept segment with a solid rectangle. */
 export function segmentRectFraction(a: Point, b: Point, r: Rect): number | null {
@@ -121,7 +121,7 @@ export function firstSnakeContact(motion:Motion,opponent:Motion,body:readonly Po
 
 // Room edges can stand in for other snakes in solo practice. The profile
 // chooses which segments to pass to this nearest-point query.
-export function sourceAt(head: Point, heading: Direction, arena: {width:number;height:number}, obstacles: Obstacle[], distance: number, boundaryBoostable: boolean, eligible:CornerEligibility, opponentBody:readonly Point[] = []): BoostSource | null {
+export function sourceAt(head: Point, heading: Direction, arena: {width:number;height:number}, obstacles: Obstacle[], distance: number, boundaryBoostable: boolean, eligible:CornerEligibility, opponents:readonly SnakeSurface[] = []): BoostSource | null {
   let nearest: BoostSource | null = null;
   let best = distance;
   const consider = (kind: BoostSource['kind'], id: string, a: Point, b: Point) => {
@@ -151,7 +151,7 @@ export function sourceAt(head: Point, heading: Direction, arena: {width:number;h
     consider('obstacle', o.id, c, d);
     consider('obstacle', o.id, d, a);
   }
-  for (let i=1;i<opponentBody.length;i++) consider('snake','opponent',opponentBody[i-1],opponentBody[i]);
+  for (const {body,id} of opponents) for (let i=1;i<body.length;i++) consider('snake',id,body[i-1],body[i]);
   if (boundaryBoostable) {
     const a = {x:0,y:0}, b = {x:arena.width,y:0};
     const c = {x:b.x,y:arena.height}, d = {x:0,y:c.y};

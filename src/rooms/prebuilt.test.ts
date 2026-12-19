@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { modeFor } from '../domain/model.ts';
+import { modeFor, validateRoom } from '../domain/model.ts';
 import { defaultColors } from '../rendering/colors.ts';
 import { liveTraceAccuracy, sampleTrace, startTrace, traceAccuracy } from '../simulation/trace-scoring.ts';
 import { removeFolder, type MapLibrary } from './folders.ts';
@@ -82,6 +82,21 @@ test('the Small Canvas score update runs once and preserves local map choices', 
   const custom = {...saved,definition:{...saved.definition,startingScore:500}};
   assert.deepEqual(installPrebuiltMaps({...legacy,rooms:[custom]},[map]).rooms,[custom]);
   assert.deepEqual(installPrebuiltMaps({...legacy,rooms:[]},[map]).rooms,[]);
+});
+
+test('the obstacle course updates the original built-in layout and preserves customized layouts', () => {
+  const map = prebuiltMaps.find(map=>map.id==='prebuilt:passive-target-practice')!;
+  const {passiveTargets,...definition} = map.definition;
+  const legacy = validateRoom({...definition,obstacles:[],passiveTarget:passiveTargets![0],latencyMs:40});
+  const saved = {...makeStored(legacy,map.id),folderId:'practice',local:{lastDeath:null,starred:true}};
+  const library = {rooms:[saved],folders:[{id:'practice',name:'Practice'}],installedPrebuiltMaps:[map.id]};
+  const updated = installPrebuiltMaps(library,[map]);
+  assert.deepEqual(updated.rooms[0],{...saved,definition:{...map.definition,latencyMs:40}});
+  assert.equal(installPrebuiltMaps(updated,[map]),updated);
+  assert.equal(installPrebuiltMaps({...library,rooms:[]},[map]).rooms.length,0);
+
+  const custom = {...saved,definition:{...legacy,obstacles:[{id:'custom-wall',x:2,y:2,width:1,height:1,boostable:true}]}};
+  assert.equal(installPrebuiltMaps({...library,rooms:[custom]},[map]).rooms[0],custom);
 });
 
 test('deletions survive both a browser reload and a library backup', () => {

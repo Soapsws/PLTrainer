@@ -26,7 +26,7 @@ export function timingBounds(timing:HotspotTiming):TimingBounds {
   return typeof timing==='number' ? {min:timing,max:timing} : timing;
 }
 export type PassiveTarget = {loop:Rect; startingScore:number};
-export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; passiveTarget?:PassiveTarget };
+export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; passiveTargets?:PassiveTarget[] };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
   | {mode:'tracer'; accuracy:number; scoringVersion?:number}
@@ -52,7 +52,7 @@ export function switchRoomMode(room: RoomDefinition, mode: GameMode) {
   delete room.trace;
   delete room.traceDifficulty;
   delete room.hotspots;
-  delete room.passiveTarget;
+  delete room.passiveTargets;
   if (mode === 'survival') {
     const {width,height} = room.arena;
     const radius = Math.min(2,Math.min(width,height)*.12);
@@ -204,17 +204,24 @@ export function validateRoom(value: unknown): RoomDefinition {
       }
     }
   }
-  let passiveTarget:PassiveTarget|undefined;
-  if (v.passiveTarget !== undefined) {
-    if (mode!=='freestyle' || !v.passiveTarget) throw new Error('Passive targets are available in Freestyle maps.');
-    const {loop,startingScore} = v.passiveTarget;
-    rect(loop,'Passive target loop',v.arena);
-    const {x,y,width,height} = loop;
-    if (!insideArena(loop,v.arena) || !insideArena({x:x+width,y:y+height},v.arena) ||
-        obstacles.some(wall=>obstacleContains(wall,loop)) || (x===spawn.x && y===spawn.y)) {
-      throw new Error('The passive target loop must be inside the arena with a clear, separate spawn.');
+  const rawTargets = v.passiveTargets===undefined && v.passiveTarget!==undefined ? [v.passiveTarget] : v.passiveTargets;
+  let passiveTargets:PassiveTarget[]|undefined;
+  if (rawTargets!==undefined) {
+    if (!Array.isArray(rawTargets) || rawTargets.length>8 || (rawTargets.length && mode!=='freestyle')) {
+      throw new Error('Use up to eight passive targets in a Freestyle map.');
     }
-    passiveTarget = {loop:{x,y,width,height},startingScore:validateStartingScore(startingScore)};
+    const spawns = new Set([`${spawn.x},${spawn.y}`]);
+    passiveTargets = rawTargets.map(target=>{
+      const loop = target?.loop;
+      rect(loop,'Passive target loop',v.arena);
+      const {x,y,width,height} = loop;
+      if (!insideArena(loop,v.arena) || !insideArena({x:x+width,y:y+height},v.arena) ||
+          obstacles.some(wall=>obstacleContains(wall,loop)) || spawns.has(`${x},${y}`)) {
+        throw new Error('Each passive target loop needs a clear, separate spawn inside the arena.');
+      }
+      spawns.add(`${x},${y}`);
+      return {loop:{x,y,width,height},startingScore:validateStartingScore(target.startingScore)};
+    });
   }
   // Construct the interchange shape explicitly so imported extras cannot ride along.
   return {
@@ -231,7 +238,7 @@ export function validateRoom(value: unknown): RoomDefinition {
     ...(v.mode === undefined ? {} : {mode}),
     ...(mode === 'tracer' ? {trace: v.trace.map(({x,y}:Point)=>({x,y})),traceDifficulty} : {}),
     ...(hotspots!==undefined && {hotspots}),
-    ...(passiveTarget && {passiveTarget}),
+    ...(passiveTargets?.length ? {passiveTargets} : {}),
     goal: (mode === 'navigation' || mode === 'tracer') && v.goal
       ? {x:v.goal.x,y:v.goal.y,width:v.goal.width,height:v.goal.height}
       : null

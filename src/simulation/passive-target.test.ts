@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { roomJSON, validateRoom } from '../domain/model.ts';
 import { firstSnakeContact } from '../physics/geometry.ts';
-import practice from '../rooms/prebuilt/passive-target-practice.json' with {type:'json'};
+import obstaclePractice from '../rooms/prebuilt/passive-target-practice.json' with {type:'json'};
 import { advanceTo, createRun, queueDirection, queueManualBoost } from './engine.ts';
 
+const practice = {...obstaclePractice,obstacles:[],passiveTargets:obstaclePractice.passiveTargets.slice(0,1)};
 const jitter = (min:number,max:number) => min+.6*(max-min);
 
 test('the built-in target completes repeated laps using the shared turn scheduler and positive jitter', () => {
   const room = validateRoom({...practice,latencyMs:75,spawn:{x:2,y:2,direction:'right'}});
   const run = createRun(room,undefined,jitter);
-  const bot = run.passiveTarget!.snake;
+  const bot = run.passiveTargets![0].snake;
   assert.equal(bot.profile,run.profile);
   assert.equal(bot.room.latencyMs,0);
   assert.equal(run.room.latencyMs,75);
@@ -36,13 +37,13 @@ test('the built-in target completes repeated laps using the shared turn schedule
   assert.equal(bot.result,null);
   assert.equal(run.time,bot.time);
   assert.ok(turns>=8);
-  assert.deepEqual(validateRoom(JSON.parse(roomJSON(room))).passiveTarget,room.passiveTarget);
+  assert.deepEqual(validateRoom(JSON.parse(roomJSON(room))).passiveTargets,room.passiveTargets);
 });
 
 test('the target gains speed by rubbing another snake and ignores manual boost and food', () => {
   const room = validateRoom({...practice,spawn:{x:9,y:5.2,direction:'right'},food:[{x:9,y:5}]});
   const run = createRun(room,undefined,jitter);
-  const bot = run.passiveTarget!.snake;
+  const bot = run.passiveTargets![0].snake;
   const boostSource = () => bot.activeBoost?.kind;
   queueManualBoost(bot,true,0);
   assert.equal(bot.pending.length,0);
@@ -67,21 +68,21 @@ test('a practice round resolves a cutoff, a player crash, and simultaneous head 
     [5,'target-cut-off','opponent'],[2,'opponent',undefined],[4,'opponent','opponent'],
   ] as const) {
     const room = validateRoom({...practice,spawn:{x:9,y,direction:'down'},
-      passiveTarget:{...practice.passiveTarget,loop:{x:5,y:8,width:10,height:7}}});
+      passiveTargets:[{...practice.passiveTargets[0],loop:{x:5,y:8,width:10,height:7}}]});
     const run = createRun(room,undefined,jitter);
-    run.passiveTarget!.nextDecision = Infinity;
+    run.passiveTargets![0].nextDecision = Infinity;
     advanceTo(run,6);
     assert.equal(run.result?.detail,outcome);
-    assert.equal(run.passiveTarget?.snake.result?.detail,targetOutcome);
-    assert.equal(run.time,run.passiveTarget?.snake.time);
+    assert.equal(run.passiveTargets?.[0].snake.result?.detail,targetOutcome);
+    assert.equal(run.time,run.passiveTargets?.[0].snake.time);
   }
 });
 
 test('the target abandons its patrol to avoid a crossing player and commits to the escape', () => {
   const room = validateRoom({...practice,spawn:{x:9,y:4,direction:'down'},
-    passiveTarget:{...practice.passiveTarget,loop:{x:5,y:8,width:10,height:7}}});
+    passiveTargets:[{...practice.passiveTargets[0],loop:{x:5,y:8,width:10,height:7}}]});
   const run = createRun(room,undefined,jitter);
-  const bot = run.passiveTarget!.snake;
+  const bot = run.passiveTargets![0].snake;
   advanceTo(run,1.5);
   assert.equal(bot.direction,'down');
   assert.ok(bot.head.x<9);
@@ -98,10 +99,63 @@ test('the target safely leaves the patrol line when a wall blocks it', () => {
     obstacles:[{id:'block',x:10,y:4,width:.2,height:2,boostable:false}]});
   const run = createRun(room,undefined,jitter);
   advanceTo(run,4);
-  const bot = run.passiveTarget!.snake;
-  assert.notEqual(bot.head.y,room.passiveTarget!.loop.y);
+  const bot = run.passiveTargets![0].snake;
+  assert.notEqual(bot.head.y,room.passiveTargets![0].loop.y);
   assert.equal(bot.result,null);
   assert.equal(run.result,null);
+});
+
+test('three targets steer through the built-in course with walls and snake segments', () => {
+  const room = validateRoom(obstaclePractice);
+  assert.ok(room.obstacles.some(wall=>wall.kind==='snake-segment' && wall.boostable));
+  assert.ok(room.obstacles.some(wall=>wall.kind==='snake-segment' && !wall.boostable));
+  const run = createRun(room,undefined,jitter);
+  const targets = run.passiveTargets!;
+  assert.equal(targets.length,3);
+  advanceTo(run,4);
+  assert.equal(run.result,null);
+  assert.ok(targets.every(({snake})=>snake.time===run.time && snake.result===null && snake.distanceTravelled>5));
+  assert.ok(targets.some(({snake})=>snake.activeBoost?.id==='upper-wall'));
+});
+
+test('a target can evade another bot’s trail, and a collision does not stop surviving bots', () => {
+  const room = validateRoom({...practice,spawn:{x:2,y:15,direction:'right'},passiveTargets:[
+    {loop:{x:5,y:8,width:10,height:5},startingScore:400},
+    {loop:{x:9,y:5,width:10,height:7},startingScore:400},
+  ]});
+  for (const reacts of [true,false]) {
+    const run = createRun(room,undefined,jitter);
+    const [first,second] = run.passiveTargets!;
+    second.nextDecision = Infinity;
+    queueDirection(second.snake,'down',0);
+    if (!reacts) first.nextDecision = Infinity;
+    advanceTo(run,3);
+    assert.equal(run.result,null);
+    assert.equal(second.snake.result,null);
+    if (reacts) {
+      assert.equal(first.snake.result,null);
+      assert.notEqual(first.snake.head.y,8);
+    } else {
+      assert.equal(first.snake.result?.opponentId,second.snake.snakeId);
+      const before = second.snake.head.y;
+      advanceTo(run,4);
+      assert.ok(second.snake.head.y>before);
+      assert.equal(first.snake.time,first.snake.result?.elapsed);
+    }
+  }
+});
+
+test('a target can rub another moving target’s body', () => {
+  const room = validateRoom({...practice,spawn:{x:2,y:15,direction:'right'},passiveTargets:[
+    {loop:{x:5,y:5,width:8,height:7},startingScore:400},
+    {loop:{x:6,y:5.2,width:8,height:7},startingScore:400},
+  ]});
+  const run = createRun(room,undefined,jitter);
+  const [trailing,leading] = run.passiveTargets!;
+  advanceTo(run,1.8);
+  assert.equal(trailing.snake.activeBoost?.kind,'snake');
+  assert.equal(trailing.snake.activeBoost?.id,leading.snake.snakeId);
+  assert.ok(trailing.snake.speed>trailing.snake.profile.movement.baseSpeed);
 });
 
 test('a moving snake can catch a retreating tail without colliding with its vacated path', () => {
