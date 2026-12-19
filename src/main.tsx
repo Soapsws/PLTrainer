@@ -1253,8 +1253,8 @@ function Diagnostics({run,metrics,open,onClose}:{
 }){
   const surface = open ? run.activeBoost ?? findBoostSurface(run, Infinity) : null;
   const surfaceBoost = !run.result && run.time > 0 && run.activeBoost !== null;
-  const foodBoost = !run.result && run.bodyState.foodBoostActive;
-  const boost = run.manualBoost && !run.result ? 'Manual (Shift)' : surfaceBoost ? (foodBoost ? 'Surface + food combo' : 'Surface') : foodBoost ? 'Food combo' : 'Off';
+  const foodBoost = !run.result && run.bodyState.pendingFoodLength > 0;
+  const boost = run.manualBoost && !run.result ? 'Manual (Shift)' : surfaceBoost ? (foodBoost ? 'Surface + eating' : 'Surface') : foodBoost ? 'Eating' : 'Off';
   const delays = metrics.turnDelaysMs;
   const count = delays.length;
   const formatDelay = (delay?:number) => delay === undefined ? '—' : `${delay.toFixed(1)} ms`;
@@ -1268,8 +1268,6 @@ function Diagnostics({run,metrics,open,onClose}:{
       <dt>Speed</dt><dd>{run.speed.toFixed(2)} world units/s</dd>
       {run.rubbing && <>
         <dt>Rubbing charge</dt><dd>{run.rubbing.charge.toFixed(3)}</dd>
-        <dt>Rubbing target speed</dt><dd>{(run.rubbing.targetSpeed*run.speedMultiplier).toFixed(2)} world units/s</dd>
-        {!run.manualBoost && run.bodyState.foodSpeed>0 && <><dt>Food speed (provisional)</dt><dd>+{(run.bodyState.foodSpeed*run.speedMultiplier).toFixed(2)} world units/s</dd></>}
       </>}
       <dt>Boosting</dt><dd>{boost}</dd>
       <dt>Eligible surface distance</dt><dd>{surface ? `${surface.distance.toFixed(3)} world units` : '—'}</dd>

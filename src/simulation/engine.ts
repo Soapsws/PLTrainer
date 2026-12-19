@@ -72,7 +72,7 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
     distanceTravelled:0,lastTurnAt:null,lastTurnInputAt:null,lastTurnDistance:0,lastInputAt:null,
     sampleTurnJitter:sampleJitter,
     bodyState:createBodyState(startingScore,targetLength,snapshot.food),nextFoodTick:profile.food?.intervalSeconds??Infinity,
-    rubbing:profile.rubbing ? {charge:0,speed:profile.movement.baseSpeed,targetSpeed:profile.movement.baseSpeed} : null,
+    rubbing:profile.rubbing ? {charge:0,speed:profile.movement.baseSpeed} : null,
     nextRubbingTick:profile.rubbing?.intervalSeconds??Infinity,
   };
   if (snapshot.passiveTargets?.length) {
@@ -126,13 +126,6 @@ export function queueDirection(s:SimulationState,direction:Direction,arrivalSeco
 export function queueManualBoost(s:SimulationState,held:boolean,arrivalSeconds:number) {
   if (s.isBot) return;
   queueInput(s,arrivalSeconds,{kind:'boost',held});
-}
-
-function updateRubbingSpeed(s:SimulationState) {
-  const rubbing = s.profile.rubbing;
-  if (!rubbing || !s.rubbing) return;
-  const foodSpeed = s.manualBoost ? 0 : s.bodyState.foodSpeed;
-  s.speed = rubbing.speedWithFood(s.rubbing.speed,foodSpeed)*s.speedMultiplier;
 }
 
 function predictTurn(s:SimulationState,event:DirectionEvent & {time:number}){
@@ -189,6 +182,11 @@ function moveSnake(s:SimulationState,{from,to}:Motion,dt:number,f:number,hit:Hit
     ? s.bodyState.visualLength+travelled
     : s.profile.growth.lengthAfterTravel(s.bodyState,travelled);
   if (tailMoved) trim(s.body,s.bodyState.visualLength);
+
+  const grownFromFood = Math.min(s.bodyState.pendingFoodLength, travelled);
+  s.bodyState.pendingFoodLength -= grownFromFood;
+  s.bodyState.grownFoodLength += grownFromFood;
+
   s.time+=dt*f;
   if (s.trace) sampleTrace(s.trace,from,s.head,s.distanceTravelled,travelled);
   s.distanceTravelled+=travelled;
@@ -229,10 +227,7 @@ function nextMove(s:SimulationState,targetSeconds:number,opponents?:readonly Sim
     if(event && event.time<=s.time+EPSILON){
       s.pending.shift();
       if (event.kind==='direction') predictTurn(s,event);
-      else {
-        s.manualBoost = event.held;
-        updateRubbingSpeed(s);
-      }
+      else s.manualBoost = event.held;
       continue;
     }
 
@@ -248,8 +243,11 @@ function nextMove(s:SimulationState,targetSeconds:number,opponents?:readonly Sim
 
     const rubbing=s.profile.rubbing;
     if (rubbing && s.rubbing && s.nextRubbingTick<=s.time+EPSILON) {
-      rubbing.advance(s.rubbing,s.manualBoost ? 0 : s.activeBoost?.distance ?? null);
-      updateRubbingSpeed(s);
+      const surfaceDistance = s.activeBoost?.distance ?? null;
+      const rubDistance = s.manualBoost ? 0 : surfaceDistance;
+      rubbing.advance(s.rubbing, rubDistance, s.bodyState.grownFoodLength);
+      s.bodyState.grownFoodLength = 0;
+      s.speed = s.rubbing.speed * s.speedMultiplier;
       s.nextRubbingTick+=rubbing.intervalSeconds;
       continue;
     }

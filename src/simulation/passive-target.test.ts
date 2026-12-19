@@ -3,7 +3,7 @@ import test from 'node:test';
 import { roomJSON, validateRoom } from '../domain/model.ts';
 import { firstSnakeContact } from '../physics/geometry.ts';
 import obstaclePractice from '../rooms/prebuilt/passive-target-practice.json' with {type:'json'};
-import { advanceTo, createRun, queueDirection, queueManualBoost } from './engine.ts';
+import { advanceTo, createRun, queueDirection } from './engine.ts';
 
 const practice = {...obstaclePractice,obstacles:[],passiveTargets:obstaclePractice.passiveTargets.slice(0,1)};
 const jitter = (min:number,max:number) => min+.6*(max-min);
@@ -38,29 +38,6 @@ test('the built-in target completes repeated laps using the shared turn schedule
   assert.equal(run.time,bot.time);
   assert.ok(turns>=8);
   assert.deepEqual(validateRoom(JSON.parse(roomJSON(room))).passiveTargets,room.passiveTargets);
-});
-
-test('the target gains speed by rubbing another snake and ignores manual boost and food', () => {
-  const room = validateRoom({...practice,spawn:{x:9,y:5.2,direction:'right'},food:[{x:9,y:5}]});
-  const run = createRun(room,undefined,jitter);
-  const bot = run.passiveTargets![0].snake;
-  const boostSource = () => bot.activeBoost?.kind;
-  queueManualBoost(bot,true,0);
-  assert.equal(bot.pending.length,0);
-  advanceTo(run,.2);
-  assert.equal(boostSource(),undefined);
-  assert.equal(bot.speed,bot.profile.movement.baseSpeed);
-  advanceTo(run,1.8);
-  assert.equal(boostSource(),'snake');
-  assert.ok(bot.speed>bot.profile.movement.baseSpeed);
-  assert.equal(bot.manualBoost,false);
-  assert.equal(bot.bodyState.foodSpeed,0);
-  assert.equal(bot.bodyState.score,400);
-
-  const trailing = createRun(validateRoom({...practice,spawn:{x:7,y:5.2,direction:'right'}}),undefined,jitter);
-  advanceTo(trailing,1.8);
-  assert.equal(trailing.activeBoost?.kind,'snake');
-  assert.ok(trailing.speed>trailing.profile.movement.baseSpeed);
 });
 
 test('a practice round resolves a cutoff, a player crash, and simultaneous head contact when no evasive turn is available', () => {

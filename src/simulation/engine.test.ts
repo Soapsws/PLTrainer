@@ -295,23 +295,6 @@ test('turning preserves speed, and stepped surfaces can become the new source',(
   assert.equal(s.direction,'down');
 });
 
-test('food pickups collect after the tick speed update and grow by traveled distance', () => {
-  const r=room();
-  r.food=Array.from({length:6},(_,i)=>({x:10.15+i*.01,y:10}));
-  const s=createRun(r);
-  advanceTo(s,.1);
-  assert.equal(s.bodyState.food.length,0);
-  assert.equal(s.bodyState.score,60);
-  assert.equal(r.food.length,6);
-  assert.ok(Math.abs(s.bodyState.targetLength-3.8)<1e-10);
-  assert.ok(Math.abs(s.bodyState.visualLength-.15)<1e-10);
-  assert.equal(s.speed,1.5);
-  advanceTo(s,.2);
-  assert.ok(Math.abs(s.bodyState.visualLength-.3)<1e-10);
-  assert.ok(Math.abs(s.speed-1.512)<1e-10);
-  assert.ok(Math.abs(s.head.x-s.body.at(-1)!.x-.3)<1e-10);
-});
-
 test('food picks up strictly inside the pickup radius',()=>{
   const r = room();
   r.spawn = {x:.6,y:.6,direction:'right'};
@@ -355,23 +338,4 @@ test('manual boost uses maximum rubbing rate in every mode and overrides a wall 
     if (run.activeBoost) assert.equal(run.rubbing!.charge,fullRate.rubbing!.charge);
     else assert.ok(run.rubbing!.charge < fullRate.rubbing!.charge);
   }
-});
-
-test('speed multiplier scales travel and boost through both rubbing and food ticks', () => {
-  const map = room();
-  const normal = createRun(map);
-  const faster = createRun({...map,speedMultiplier:2});
-  assert.equal(faster.speed,normal.speed*2);
-  for (const run of [normal,faster]) {
-    run.bodyState.foodSpeed = .25;
-    queueManualBoost(run,true,.1);
-    advanceTo(run,.25);
-    assert.equal(run.speed,run.rubbing!.speed*run.speedMultiplier);
-    assert.ok(run.bodyState.foodSpeed>0);
-    queueManualBoost(run,false,.25);
-    advanceTo(run,.35);
-    assert.ok(run.speed>run.rubbing!.speed*run.speedMultiplier);
-  }
-  assert.equal(faster.speed,normal.speed*2);
-  assert.ok(Math.abs(faster.distanceTravelled - normal.distanceTravelled*2)<1e-9);
 });

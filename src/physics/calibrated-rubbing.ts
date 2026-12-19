@@ -1,24 +1,25 @@
-/**
- * Growth-free rubbing fit from the December 16, 2026 telemetry trials.
- * See CALIBRATION.md for unit conversion, validation, and limitations.
- */
+import { clientCoordinatesPerWorldUnit } from './world-units.ts';
+
 export const rubbingCalibration = {
   intervalSeconds: 1/30,
   baseSpeed: 1.50,
   speedAtFullCharge: 4.20,
-  boostSpeed: 2.70,
   radius: .80,
   maximumChargeIncrement: 1/9,
   chargeCoefficient: 16/81,
   distanceExponent: 2,
   chargeRetention: .95,
-  accelerationResponse: 1/120,
-  decelerationResponse: 1/150,
+  fullRubGain: 1 / 120,
+  coastDecay: 1 / 150,
+  eatingRate: 0.43 / 254 * clientCoordinatesPerWorldUnit,
 } as const;
 
-export type RubbingState = {charge:number; speed:number; targetSpeed:number};
+export type RubbingState = {
+  charge: number;
+  speed: number;
+};
 
-export function advanceRubbing(state:RubbingState, distance:number|null) {
+export function advanceRubbing(state: RubbingState, distance: number | null, eatenLength = 0) {
   const c = rubbingCalibration;
   if (distance !== null && distance >= 0 && distance < c.radius) {
     const increment = c.chargeCoefficient * (1-distance/c.radius) ** c.distanceExponent;
@@ -26,7 +27,13 @@ export function advanceRubbing(state:RubbingState, distance:number|null) {
   } else {
     state.charge *= c.chargeRetention;
   }
-  state.targetSpeed = c.baseSpeed+c.boostSpeed*state.charge;
-  const response = state.targetSpeed >= state.speed ? c.accelerationResponse : c.decelerationResponse;
-  state.speed += response*(state.targetSpeed-state.speed);
+
+  const rubGain = state.charge * c.fullRubGain;
+  const eatingGain = 1 - Math.exp(-c.eatingRate * eatenLength);
+  const gain = Math.max(rubGain, eatingGain);
+  const decay = eatenLength > 0 ? 0 : (1 - state.charge) * c.coastDecay;
+
+  const speedBelowMaximum = c.speedAtFullCharge - state.speed;
+  const speedAboveBase = state.speed - c.baseSpeed;
+  state.speed += gain * speedBelowMaximum - decay * speedAboveBase;
 }

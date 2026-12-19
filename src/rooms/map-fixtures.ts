@@ -33,7 +33,7 @@ export const mapTemplates: readonly MapTemplate[] = [
     },
   },
   {
-    description: 'Follow the food trail to test scoring, growth, and the combo boost.',
+    description: 'Follow the food trail to test scoring, growth, and the boost from eating.',
     definition: {
       schemaVersion: 1,
       name: 'Food trail',
