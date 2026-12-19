@@ -295,7 +295,7 @@ function worldHit(snake:SimulationState,motion:Motion,motions:SnakeMotion[],dt:n
 type VisibleSnake = Pick<SimulationState,'head'|'body'|'direction'|'speed'|'snakeId'>;
 
 function previewTarget(target:SimulationState,seen:VisibleSnake[],turns:PlannedTurn[],lookahead=passiveTargetLookahead,
-  threat?:{id?:string;direction:Direction;after:number}) {
+  threat?:{id?:string;direction:Direction;after:number},defendTrail=false) {
   const start = target.time;
   const end = start+lookahead;
   const probe:SimulationState = {...target,body:target.body.slice(),turns:[],pending:[],result:null,
@@ -323,7 +323,7 @@ function previewTarget(target:SimulationState,seen:VisibleSnake[],turns:PlannedT
     for (const rival of projected) {
       const {snake,turn} = rival;
       if (snake.time>=rival.stopsAt-EPSILON) snake.speed = 0;
-      if (snake.speed<=0) continue;
+      if (snake.speed<=0 || snake.result) continue;
       if (turn && snake.time>=rival.turnAt-EPSILON) {
         snake.direction = turn.direction;
         rival.turnAt = Infinity;
@@ -338,11 +338,19 @@ function previewTarget(target:SimulationState,seen:VisibleSnake[],turns:PlannedT
     const dt = nextMove(probe,boundary,opponents,passiveTargetDecisionInterval);
     if (dt<=0) break;
     const motion = motionFor(probe,dt);
-    const motions = opponents.map(snake=>({snake,motion:motionFor(snake,dt)}));
+    const motions = opponents.filter(snake=>!snake.result).map(snake=>({snake,motion:motionFor(snake,dt)}));
+    // A hypothetical cut stops at the defender's live trail, just as it does during play.
+    const blocked = defendTrail ? motions.map(({motion:attack})=>
+      firstSnakeContact(attack,motion,probe.body,probe.bodyState.visualLength,
+        fraction=>plannedTailTravel(probe,probe.speed*dt*fraction))) : [];
+    const cutoff = Math.min(1,...blocked.map(hit=>hit?.fraction ?? 1));
     const hit = worldHit(probe,motion,motions,dt);
-    if (hit) return probe.time-start+dt*hit.fraction;
-    moveSnake(probe,motion,dt,1,null);
-    for (const {snake,motion} of motions) moveSnake(snake,motion,dt,1,null);
+    if (hit && hit.fraction<=cutoff+EPSILON) return probe.time-start+dt*hit.fraction;
+    moveSnake(probe,motion,dt,cutoff,null);
+    for (const [index,{snake,motion:attack}] of motions.entries()) {
+      const hit = blocked[index];
+      moveSnake(snake,attack,dt,cutoff,hit && hit.fraction<=cutoff+EPSILON ? hit : null);
+    }
     probe.activeBoost = findBoostSurface(probe,probe.profile.boost.distance,opponents);
   }
   return probe.time-start;
@@ -456,13 +464,14 @@ function advanceArena(player:SimulationState,targetSeconds:number) {
           }
           const sinceTurn = bot.lastTurnAt===null ? Infinity : bot.time-bot.lastTurnAt;
           const patrol = target.definition.patrol ?? defaultPatrol;
-          const forecast = (turns:PlannedTurn[])=>previewTarget(bot,seen,turns,looper ? looperLookahead : passiveTargetLookahead);
+          const forecast = (turns:PlannedTurn[])=>previewTarget(bot,seen,turns,
+            looper ? looperLookahead : passiveTargetLookahead,undefined,looper);
           // Consider legal perpendicular cuts by a nearby opponent without reading its queued input.
           const rival = looper && nearest && distance<1.2+(bot.speed+nearest.speed)*.85 ? nearest : undefined;
           const pressureForecast = rival && ((turns:PlannedTurn[])=>{
             const cuts:Direction[] = vector[rival.direction].x ? ['up','down'] : ['left','right'];
             return Math.min(forecast(turns),...cuts.map(direction=>previewTarget(bot,seen,turns,looperLookahead,
-              {id:rival.snakeId,direction,after:Math.max(.08,bot.profile.timing.minimumTurnInterval)})));
+              {id:rival.snakeId,direction,after:Math.max(.08,bot.profile.timing.minimumTurnInterval)},true)));
           });
           const turn = looper
             ? defensiveLooperTurn(bot,target.looper ??= {retryAt:time},seen,patrol,nearest?.head,forecast,pressureForecast)

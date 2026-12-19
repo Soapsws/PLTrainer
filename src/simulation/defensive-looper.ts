@@ -1,10 +1,13 @@
 import { directionBetween, vector, type Direction, type Point, type Rect } from '../domain/model.ts';
 import type { SimulationState } from './engine.ts';
+import { segmentRectFraction } from '../physics/geometry.ts';
 import { passiveTargetTurn, type PlannedTurn } from './passive-target.ts';
 
 export const looperDecisionInterval = .06;
 export const looperLookahead = 2.5;
-const laneWidth = .85;
+const laneWidth = .52;
+const tailWindow = 18;
+const maxTailGap = 1.05;
 const arenaMargin = 1.25;
 const cornerCount = 12;
 const EPSILON = 1e-8;
@@ -51,11 +54,11 @@ function courseClear(bot:SimulationState,course:Course,inset:number) {
     bot.room.arena,bot.room.obstacles,null,[]));
 }
 
-function findCourse(bot:SimulationState):Course|undefined {
-  // Start well inside one body length so the spawn-side trail is still there when we return.
+function findCourse(bot:SimulationState,opponents:Opponent[]):Course|undefined {
+  // Finish the opening just before full growth, so the head can match the tail once it starts moving.
   const {width,height} = bot.room.arena;
   const length = bot.bodyState.targetLength;
-  const halfPerimeter = Math.max(17,length*.34);
+  const halfPerimeter = Math.max(17,length*.485);
   const wide = width>=height;
   const availableWidth = width-2*arenaMargin, availableHeight = height-2*arenaMargin;
   const spanX = Math.min(availableWidth,Math.max(halfPerimeter*(wide ? .56 : .44),halfPerimeter-availableHeight));
@@ -87,7 +90,8 @@ function findCourse(bot:SimulationState):Course|undefined {
       const onEdge = sign*(bot.head[axis]-origin-start[axis]);
       if (onEdge<0 || along(start,end,heading)-onEdge<1.5) continue;
       const fitted = {...course,box:{...base,[axis]:origin,[across]:acrossOrigin},corner:wrap(edge+1),gate:edge};
-      if (courseClear(bot,fitted,0)) return fitted;
+      const outline = corners(fitted,0);
+      if (opponents.every(({head})=>!insideLoop(head,outline)) && courseClear(bot,fitted,0)) return fitted;
     }
   }
 }
@@ -115,22 +119,22 @@ function defendedLane(bot:SimulationState,course:Course,corner:Point,next:Direct
   return {...corner,[across]:lane};
 }
 
-function joinedTailLane(bot:SimulationState,course:Course) {
-  const axis = vector[bot.direction].x ? 'x' : 'y';
-  const across = axis==='x' ? 'y' : 'x';
-  const center = course.box[across]+(across==='x' ? course.box.width : course.box.height)/2;
-  let travelled = 0;
-  for (let i=bot.body.length-1;i>0 && travelled<8;i--) {
-    const from = bot.body[i], to = bot.body[i-1];
-    const length = Math.abs(to.x-from.x)+Math.abs(to.y-from.y);
-    if (from[across]===to[across] && along(from,to,bot.direction)>0) {
-      const distance = along(from,bot.head,bot.direction);
-      const gap = (bot.head[across]-from[across])*Math.sign(center-from[across]);
-      if (distance>=0 && distance<=Math.min(length,8-travelled) && gap>=.3 && gap<=laneWidth*2.5) return true;
+export function insideLoop(point:Point,outline:readonly Point[]) {
+  let winding = 0;
+  const edgeMargin = {x:point.x-.16,y:point.y-.16,width:.32,height:.32};
+  for (let i=0,j=outline.length-1;i<outline.length;j=i++) {
+    const a = outline[j], b = outline[i];
+    if (segmentRectFraction(a,b,edgeMargin)!==null) return true;
+    if ((a.y>point.y)!==(b.y>point.y) && point.x<a.x+(b.x-a.x)*(point.y-a.y)/(b.y-a.y)) {
+      winding += b.y>a.y ? 1 : -1;
     }
-    travelled += length;
   }
-  return false;
+  return winding!==0;
+}
+
+function sealOutline(bot:SimulationState,lane:TailLane) {
+  // Close the opening at the actual tail-side segment, rather than the planned course bounds.
+  return [...bot.body.slice(0,lane.segment+1),lane.acrossPoint];
 }
 
 function perpendicular(direction:Direction):readonly [Direction,Direction] {
@@ -144,6 +148,7 @@ function inwardNormal(direction:Direction,clockwise:boolean) {
 
 type TailLane = {
   corner:Point; distanceFromTail:number; direction:Direction; gap:number; remaining:number;
+  segment:number; acrossPoint:Point; lead:number;
   following?:{direction:Direction; corner:Point};
 };
 
@@ -151,36 +156,40 @@ function liveTailLane(bot:SimulationState,clockwise:boolean,heading=bot.directio
   const normal = inwardNormal(heading,clockwise);
   let best:TailLane|undefined;
   let distanceFromTail = 0;
-  const tailWindow = Math.min(60,bot.bodyState.visualLength*.7);
-  for (let i=bot.body.length-1;i>1 && distanceFromTail<tailWindow;i--) {
+  const window = Math.min(tailWindow,bot.bodyState.visualLength*.5);
+  for (let i=bot.body.length-1;i>1 && distanceFromTail<window;i--) {
     const from = bot.body[i], end = bot.body[i-1], next = bot.body[i-2];
     const length = Math.abs(from.x-end.x)+Math.abs(from.y-end.y);
+    const atStart = distanceFromTail;
     distanceFromTail += length;
     if (!length || along(from,end,heading)<length-EPSILON || (end.x===next.x && end.y===next.y)) continue;
     const progress = along(from,bot.head,heading);
     const gap = (bot.head.x-from.x)*normal.x+(bot.head.y-from.y)*normal.y;
-    if (progress< -1.6 || progress>length+.55 || gap<.24 || gap>3.2) continue;
+    const lead = atStart+Math.max(0,Math.min(progress,length));
+    if (lead>window || progress<-.75 || progress>length+.42 || gap<.19 || gap>maxTailGap) continue;
     const direction = directionBetween(end,next);
     if (direction===heading) continue;
     const nextNormal = inwardNormal(direction,clockwise);
-    const inside = Math.max(.60,Math.min(laneWidth,gap));
+    const inside = laneWidth;
     const target = {x:end.x+nextNormal.x*inside,y:end.y+nextNormal.y*inside};
     const remaining = along(bot.head,target,heading);
     if (remaining<-.65) continue;
-    if (!best || gap<best.gap-.14) {
+    if (!best || lead+3*Math.abs(gap-laneWidth)<best.lead+3*Math.abs(best.gap-laneWidth)) {
       const after = bot.body[i-3];
       const followingDirection = after && (after.x!==next.x || after.y!==next.y) ? directionBetween(next,after) : undefined;
       const normal = followingDirection ? inwardNormal(followingDirection,clockwise) : undefined;
       const following = followingDirection && normal ? {
         direction:followingDirection,corner:{x:next.x+normal.x*inside,y:next.y+normal.y*inside},
       } : undefined;
-      best = {corner:end,distanceFromTail,direction,gap,remaining,following};
+      const acrossPoint = {x:from.x+vector[heading].x*Math.max(0,Math.min(progress,length)),
+        y:from.y+vector[heading].y*Math.max(0,Math.min(progress,length))};
+      best = {corner:end,distanceFromTail,direction,gap,remaining,following,segment:i-1,acrossPoint,lead};
     }
   }
   return best;
 }
 
-function flightFrom(bot:SimulationState,opponents:Opponent[],forecast:Forecast,pressureForecast?:Forecast) {
+function flightFrom(bot:SimulationState,opponents:Opponent[],forecast:Forecast,pressureForecast?:Forecast,leaveOpening=false) {
   const exits = perpendicular(bot.direction);
   let best:Direction|undefined;
   let bestScore = -Infinity;
@@ -200,7 +209,9 @@ function flightFrom(bot:SimulationState,opponents:Opponent[],forecast:Forecast,p
       const baseline = plan===opening ? straight : forecast(plan);
       if (baseline<.12) continue;
       const worst = pressureForecast && baseline>=.35 ? pressureForecast(plan) : baseline;
-      score = Math.max(score,baseline+1.15*worst+.18*away-(plan.length-opening.length)*.05);
+      // When a head is inside the opening, prefer a safe peel-away over continuing the seal.
+      const openingPenalty = leaveOpening && direction===undefined ? 1.8 : 0;
+      score = Math.max(score,baseline+1.15*worst+.18*away-(plan.length-opening.length)*.05-openingPenalty);
     }
     if (score>bestScore) {
       best = direction;
@@ -215,7 +226,7 @@ export function defensiveLooperTurn(bot:SimulationState,state:LooperState,oppone
   const sinceTurn = bot.lastTurnAt===null ? Infinity : bot.time-bot.lastTurnAt;
   const survive = () => passiveTargetTurn(bot.head,bot.direction,state.refuge ?? fallback,nearest,sinceTurn,forecast);
   if (!state.course && bot.time>=state.retryAt) {
-    state.course = findCourse(bot);
+    state.course = findCourse(bot,opponents);
     if (state.course) state.refuge = state.course.box;
     state.retryAt = bot.time+1.1;
   }
@@ -233,7 +244,22 @@ export function defensiveLooperTurn(bot:SimulationState,state:LooperState,oppone
   const course = state.course;
   if (!course) return recover();
 
-  if (!course.sealed && bot.distanceTravelled>=24) course.sealed = joinedTailLane(bot,course);
+  const tail = bot.distanceTravelled>=24 ? liveTailLane(bot,course.clockwise) : undefined;
+  if (!course.sealed || state.lostLaneAt!==undefined || state.release) {
+    const outline = tail ? sealOutline(bot,tail) : undefined;
+    const aboutToSeal = tail && tail.lead<=6 && tail.gap<=.85;
+    const onReturn = course.inset>0 || course.corner===course.gate;
+    const enclosure = outline && aboutToSeal ? outline : !course.sealed && onReturn ? corners(course,0) : undefined;
+    if (enclosure && opponents.some(({head,direction,speed})=>{
+      const lead = vector[direction];
+      const nearFuture = {x:head.x+lead.x*speed*.2,y:head.y+lead.y*speed*.2};
+      return insideLoop(head,enclosure) || insideLoop(nearFuture,enclosure);
+    })) {
+      abandonLane();
+      return flightFrom(bot,opponents,forecast,pressureForecast,true);
+    }
+    if (aboutToSeal) course.sealed = true;
+  }
   const nextCorner = wrap(course.corner+1);
   const offset = wrap(course.corner-course.gate);
   // The opening has one inside return. After that we steer from the actual trail.
@@ -244,7 +270,7 @@ export function defensiveLooperTurn(bot:SimulationState,state:LooperState,oppone
   if (along(target,opening[nextCorner],openingDirection)>course.step*2) {
     target = defendedLane(bot,course,target,openingDirection);
   }
-  const lane = course.sealed ? liveTailLane(bot,course.clockwise) : undefined;
+  const lane = course.sealed ? tail : undefined;
   if (lane) {
     state.followingTail = true;
     state.lostLaneAt = undefined;
@@ -268,7 +294,7 @@ export function defensiveLooperTurn(bot:SimulationState,state:LooperState,oppone
     state.lostLaneAt ??= bot.time;
     for (const heading of perpendicular(bot.direction)) {
       const rejoin = liveTailLane(bot,course.clockwise,heading);
-      if (!rejoin || rejoin.remaining<.35 || rejoin.gap>2.1) continue;
+      if (!rejoin || rejoin.remaining<.35 || rejoin.gap>maxTailGap) continue;
       const plan = [{direction:heading,after:0},{direction:rejoin.direction,after:rejoin.remaining/bot.speed}];
       if (forecast(plan)>=looperLookahead-EPSILON && (!pressureForecast || pressureForecast(plan)>=1.2)) return heading;
     }
