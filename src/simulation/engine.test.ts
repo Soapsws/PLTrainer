@@ -1,6 +1,6 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {calibratedProfile} from '../physics/calibrated-profile.ts';import { advanceTo, createRun as createJitteredRun, findBoostSurface, queueDirection, queueManualBoost } from './engine.ts';
+import test from 'node:test';import assert from 'node:assert/strict';import {newRoom,type RoomDefinition} from '../domain/model.ts';import {calibratedProfile,foodPickupRules} from '../physics/calibrated-profile.ts';import { advanceTo, createRun as createJitteredRun, findBoostSurface, queueDirection, queueManualBoost } from './engine.ts';
 import { updateFoodTick } from './body-state.ts';
-import { createRunWithoutJitter as createRun } from './run-test-fixtures.ts';
+import { createRunWithoutJitter as createRun, createTraceRecordingWithoutJitter } from './run-test-fixtures.ts';
 import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
 const room=()=>{const r=newRoom();r.obstacles=[];r.goal=null;r.spawn={x:10,y:10,direction:'right'};return r};
 test('a long gap between frames allows steering afterward if the run survives', () => {
@@ -303,11 +303,60 @@ test('food picks up strictly inside the pickup radius',()=>{
   const outside = {x:1.1,y:1.1};
   r.food = [inside,onRadius,outside];
 
-  const run = createRun(r);
+  const run = createRun(r,{...calibratedProfile,food:foodPickupRules});
   updateFoodTick(run);
   assert.equal(run.bodyState.score,10);
   assert.deepEqual(run.bodyState.food,[onRadius,outside]);
   assert.deepEqual(run.bodyState.collectedFood,[{...inside,time:0}]);
+});
+
+test('every game mode and trace recording use the merged boost profile with food paused',()=>{
+  const open = {...room(),startingScore:400,food:[{x:10.5,y:10}]};
+  const runs = [
+    createRun({...open,mode:'freestyle'}),
+    createRun({...open,mode:'navigation',goal:{x:24,y:9,width:2,height:2}}),
+    createRun({...open,mode:'tracer',trace:[{x:10,y:10},{x:24,y:10}]}),
+    createRun({...open,mode:'survival'}),
+    createTraceRecordingWithoutJitter(open),
+  ];
+  const boost = {charge:0,speed:1.5};
+  for (let tick=0;tick<12;tick++) calibratedProfile.rubbing!.advance(boost,0);
+  for (const run of runs) {
+    assert.equal(run.profile,calibratedProfile);
+    assert.equal(run.nextFoodTick,Infinity);
+    assert.deepEqual(run.bodyState.food,[]);
+    queueManualBoost(run,true,0);
+    advanceTo(run,.4);
+    assert.deepEqual(run.rubbing,boost);
+    assert.equal(run.bodyState.score,400);
+    assert.equal(run.bodyState.pendingFoodLength,0);
+    assert.deepEqual(run.room.food,open.food);
+  }
+});
+
+test('Shift overrides eating acceleration when food is enabled and does not defer it until release',()=>{
+  const withFoodProfile = {...calibratedProfile,food:foodPickupRules};
+  const empty = {...room(),startingScore:400};
+  const meal = {...empty,food:[{x:10.5,y:10},{x:10.6,y:10},{x:10.7,y:10}]};
+  const manual = createRun(empty,withFoodProfile), eatingWithShift = createRun(meal,withFoodProfile);
+  for (const run of [manual,eatingWithShift]) {
+    queueManualBoost(run,true,0);
+    advanceTo(run,.4);
+  }
+  assert.equal(eatingWithShift.bodyState.score,430);
+  assert.ok(eatingWithShift.bodyState.pendingFoodLength>0);
+  assert.equal(eatingWithShift.speed,manual.speed);
+  for (const run of [manual,eatingWithShift]) {
+    advanceTo(run,.82);
+    queueManualBoost(run,false,.82);
+    advanceTo(run,1.05);
+  }
+  assert.equal(eatingWithShift.bodyState.pendingFoodLength,0);
+  assert.deepEqual(eatingWithShift.rubbing,manual.rubbing);
+
+  const natural = createRun(meal,withFoodProfile);
+  advanceTo(natural,.4);
+  assert.ok(natural.speed>calibratedProfile.movement.baseSpeed);
 });
 
 test('manual boost uses maximum rubbing rate in every mode and overrides a wall until release', () => {

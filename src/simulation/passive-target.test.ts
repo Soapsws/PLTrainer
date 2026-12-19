@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { roomJSON, validateRoom } from '../domain/model.ts';
 import { firstSnakeContact } from '../physics/geometry.ts';
+import { calibratedProfile, foodPickupRules } from '../physics/calibrated-profile.ts';
 import obstaclePractice from '../rooms/prebuilt/passive-target-practice.json' with {type:'json'};
-import { advanceTo, createRun, queueDirection } from './engine.ts';
+import { advanceTo, createRun, queueDirection, queueManualBoost } from './engine.ts';
 
 const practice = {...obstaclePractice,obstacles:[],passiveTargets:obstaclePractice.passiveTargets.slice(0,1)};
 const jitter = (min:number,max:number) => min+.6*(max-min);
@@ -137,6 +138,24 @@ test('a target can rub another moving target’s body', () => {
   assert.equal(trailing.snake.activeBoost?.kind,'snake');
   assert.equal(trailing.snake.activeBoost?.id,leading.snake.snakeId);
   assert.ok(trailing.snake.speed>trailing.snake.profile.movement.baseSpeed);
+});
+
+test('a target can rub the player but cannot Shift boost or gain eating speed', () => {
+  const room = validateRoom({...practice,spawn:{x:9,y:5.2,direction:'right'},food:[{x:8.5,y:5}]});
+  const profile = {...calibratedProfile,food:foodPickupRules};
+  const run = createRun(room,profile,jitter);
+  const bot = run.passiveTargets![0].snake;
+  assert.equal(bot.profile,run.profile);
+  queueManualBoost(bot,true,0);
+  assert.equal(bot.pending.length,0);
+  advanceTo(run,.2);
+  assert.equal(bot.speed,profile.movement.baseSpeed);
+  advanceTo(run,1.8);
+  assert.equal(bot.activeBoost?.id,'player');
+  assert.ok(bot.speed>profile.movement.baseSpeed);
+  assert.equal(bot.manualBoost,false);
+  assert.equal(bot.bodyState.score,400);
+  assert.equal(bot.bodyState.pendingFoodLength,0);
 });
 
 test('a moving snake can catch a retreating tail without colliding with its vacated path', () => {

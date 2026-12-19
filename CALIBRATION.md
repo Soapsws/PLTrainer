@@ -1,5 +1,13 @@
 # Calibration ledger
 
+## Current trainer boost
+
+The trainer uses the server boost update from [PR #1](https://github.com/Soapsws/PLTrainer/pull/1) in every gamemode, in trace recording, and for passive targets and their movement forecasts. The runtime updates at 30 Hz on the simulation clock. Base speed is 1.50 world units/s, the boost ceiling is 4.20 world units/s, and rubbing requires an eligible surface within 0.80 world units. The map speed multiplier scales these speeds.
+
+Charge rises with proximity and decays after contact ends. Each update accelerates toward the ceiling at `charge / 120` and coasts toward base speed at `(1 − charge) / 150`. The eating contribution in the merged model uses the larger of the rubbing and fresh food growth gains and pauses coasting while food growth contributes. Holding Shift gives the player the rubbing rate for zero surface distance and suppresses eating acceleration for that interval. Bots gain speed through rubbing.
+
+Food is temporarily paused in gameplay. Maps and exports still store food placements, and the editor can display them. The model and its tests retain the eating path for when play resumes.
+
 ## Calibrated rubbing v1 · December 16, 2026
 
 Ten roughly 30-second numerical recordings from ordinary gameplay cover sustained,
@@ -33,10 +41,9 @@ coordinates. Multiply a reported speed by 0.2 to get trainer units/s.
 The state starts at zero charge and base velocity. With an eligible surface
 strictly inside the radius, charge increases by
 `min(1/9, (16/81) × (1 − distance/radius)²)` per step and caps at one.
-Otherwise it retains 95% each step. Velocity approaches
+Otherwise it retains 95% each step. In this historical fit, velocity approaches
 `1.50 + 2.70 × charge` using the rising or falling gain after the charge
-update. Turning and switching surfaces carry charge forward. Runtime uses
-the actual local head geometry at each step.
+update. Turning and switching surfaces carry charge forward.
 
 There were 17 sequences with 2,832 deduplicated velocity observations. A
 one-second warm-up was excluded, leaving 2,662 scored observations, of
@@ -54,23 +61,10 @@ rubbing geometry.
 | Dalrae continuous, growth-free | 0.52509 |
 
 The validation alignment used two preceding-input substeps and one
-current-input substep per telemetry interval. The runtime uses current
-geometry. The report's errors summarize fitted model performance and
-were not recalculated as part of the trainer integration.
+current-input substep per telemetry interval. The errors summarize the
+historical fitted model.
 
-The trainer requires parallel movement and a perpendicular projection onto
-the authored segment for calibrated rubbing. This is a provisional policy
-for endpoints and corners. Map borders remain collision-only. Food pickup,
-growth and combo timing use a 100 ms update. The combo contributes a separate provisional
-food speed on top of the rubbing velocity. Its ceiling does not limit
-rubbing speed; combined behavior is unvalidated. Turning, collision,
-width and camera remain the existing trainer behaviors.
-See [historical sources for provisional rules](REFERENCE_PHYSICS.md).
-
-The trainer runs Cal v1 for every map. Its provisional food, growth,
-turn, and camera policies are in `src/physics/calibrated-profile.ts`. The arena dots repeat every 0.416 world
-units, so visual dot counts need conversion before comparing them with
-simulation distances or velocities.
+In the trainer, rubbing requires parallel movement and a perpendicular projection onto the eligible segment. Arena borders are collision-only. The arena dots repeat every 0.416 world units. See [historical sources for provisional rules](REFERENCE_PHYSICS.md).
 
 ## Earlier original-game observations
 

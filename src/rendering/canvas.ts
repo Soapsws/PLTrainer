@@ -8,6 +8,7 @@ import { defaultColors, type Colors } from './colors.ts';
 import { arenaBackdrop, paintArena, paintWall } from './arena.ts';
 import { paintBoostEffect } from './boost-effect.ts';
 import { paintFood, paintFoodPull } from './food.ts';
+import { foodEnabled } from '../physics/calibrated-profile.ts';
 import { paintGoal, paintMode, paintTraceRecording, type EditorOverlay } from './modes.ts';
 export type SnakeDisplayMode = 'snake' | 'both' | 'xray';
 
@@ -142,7 +143,7 @@ if (handlePixelSize) {
     }
   }
 }
-paintFood(ctx,t,room.food,run);
+paintFood(ctx,t,foodEnabled || appearance?.editor ? room.food : undefined,run);
 const tracer = modeFor(room)==='tracer';
 if (!run && (!tracer || appearance?.editor)) {
   const trace = tracer ? room.trace : undefined;

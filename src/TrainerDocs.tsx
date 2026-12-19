@@ -73,6 +73,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
       <section>
         <h3>Boost and collision</h3>
         <p>Travel alongside a boostable surface to build speed. The sparks indicate active rubbing, and the speed boost can linger after they disappear. Dashed wall borders and white dashes on snake segments identify non-boostable objects.</p>
+        <p>Hold <kbd>Shift</kbd> for the strongest rubbing rate. Food and eating are temporarily paused in play. Saved maps still store food placements.</p>
         <p>Walls are solid. Your head collides with a snake segment only when it reaches the centerline, so visible bodies can overlap without a crash. Use <kbd>X</kbd> to inspect centerlines.</p>
         <p>In <strong>Passive Target Practice</strong>, three colored snakes patrol among walls and snake segments. They look for escapes around you and each other. Cut off their routes with your body while avoiding their centerlines. Surviving targets keep moving when one crashes.</p>
       </section>

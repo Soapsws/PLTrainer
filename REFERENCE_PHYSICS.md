@@ -1,6 +1,6 @@
 # Historical sources for provisional physics
 
-The trainer runs the Calibrated rubbing v1 model documented in
+The current trainer boost model is documented in
 [CALIBRATION.md](CALIBRATION.md). This page preserves source attribution for
 earlier experiments and provisional rules informed by
 [Dalrae1/Powerline.io at 166621a](https://github.com/Dalrae1/Powerline.io/tree/166621ad6b08d1ab68f2be041b0fdaae1e4ae3ff).
@@ -19,12 +19,12 @@ server coordinates per trainer world unit.
 
 ## Current trainer rules
 
-The provisional rules in `src/physics/calibrated-profile.ts` retain the
-food pickup radius, the score-to-length growth rule, and the width curve.
+The shared `calibratedProfile` uses the merged server boost update across all modes, trace recording, and bots. Players holding Shift receive the full rubbing rate without eating acceleration. Food placement remains part of the map format while gameplay pickups and eating are paused.
+
+The trainer uses the score-to-length growth rule and width curve.
 The play camera uses Dalrae’s score curve directly, from 2.0 at zero points
 to 1.5 at about 667 points. A run starts at the zoom for its starting score,
-then eases to the new target as score increases. Food combo
-speed adds to the calibrated rubbing speed. Boostable walls require
+then eases to the new target as score increases. Boostable surfaces require
 parallel travel and a perpendicular projection onto the edge.
 
 The default local turn delay is zero. Each accepted turn samples up to

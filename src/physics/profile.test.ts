@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { newRoom, validateRoom } from '../domain/model.ts';
 import { advanceTo, queueDirection } from '../simulation/engine.ts';
 import { createRunWithoutJitter as createRun } from '../simulation/run-test-fixtures.ts';
-import { calibratedProfile } from './calibrated-profile.ts';
+import { calibratedProfile, foodPickupRules } from './calibrated-profile.ts';
 
 test('calibrated length defaults apply to new runs and saved custom lengths are valid', () => {
   assert.equal(validateRoom(newRoom()).startingScore, 0);
@@ -48,7 +48,7 @@ test('injected food, growth and turn rules leave calibrated runs unchanged',()=>
   const room = {...newRoom(),obstacles:[],food:[{x:5.8,y:14}]};
   const experimental = {
     ...calibratedProfile,
-    food:{...calibratedProfile.food!,pickupRadius:1,scorePerPickup:24},
+    food:{...foodPickupRules,pickupRadius:1,scorePerPickup:24},
     growth:{...calibratedProfile.growth,lengthForScore:(score:number)=>3+score/10},
     timing:{...calibratedProfile.timing,scheduleInput:(time:number)=>time+.4},
   };
@@ -61,8 +61,8 @@ test('injected food, growth and turn rules leave calibrated runs unchanged',()=>
   assert.equal(calibrated.bodyState.score,24);
   assert.equal(calibrated.bodyState.targetLength,5.4);
   assert.equal(calibrated.direction,'right');
-  assert.equal(normal.bodyState.score,10);
-  assert.equal(normal.bodyState.targetLength,2.3);
+  assert.equal(normal.bodyState.score,0);
+  assert.equal(normal.bodyState.targetLength,2);
   assert.equal(normal.direction,'up');
 });
 

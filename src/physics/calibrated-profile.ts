@@ -5,7 +5,8 @@ import { growWithTravel, resolveCardinalTurn, tailTravelAfterGrowth } from './sh
 import { clientCoordinatesPerWorldUnit } from './world-units.ts';
 import { lengthForScore, thicknessForLength } from './snake-size.ts';
 
-const provisionalFood = {
+export const foodEnabled = false;
+export const foodPickupRules = {
   intervalSeconds:.1,
   pickupRadius:.6,
   scorePerPickup:10,
@@ -67,11 +68,7 @@ export const calibratedProfile:PhysicsProfile = {
     focus:head=>head,
   },
   collision:{firstCollision},
-  food:{
-    intervalSeconds:provisionalFood.intervalSeconds,
-    pickupRadius:provisionalFood.pickupRadius,
-    scorePerPickup:provisionalFood.scorePerPickup,
-  },
+  food:foodEnabled ? foodPickupRules : undefined,
   rubbing:{
     intervalSeconds:rubbingCalibration.intervalSeconds,
     advance:advanceRubbing,

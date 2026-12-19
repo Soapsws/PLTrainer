@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { directionBetween } from '../domain/model.ts';
-import { calibratedProfile } from '../physics/calibrated-profile.ts';
+import { calibratedProfile, foodPickupRules } from '../physics/calibrated-profile.ts';
 import { advanceTo, queueDirection } from '../simulation/engine.ts';
 import { createRunWithoutJitter as createRun } from '../simulation/run-test-fixtures.ts';
 import { createHotspotSchedule, hotspotPhase } from '../simulation/modes.ts';
@@ -79,8 +79,14 @@ test('boost straight gives room to accelerate and then decay beyond the wall', (
   assert.ok(run.speed < speed);
 });
 
-test('food trail awards score, grows the body, and activates the food combo', () => {
-  const run = practice('Food trail');
+test('the saved food trail is inert in play and still exercises eating with food rules enabled', () => {
+  const paused = practice('Food trail');
+  advanceTo(paused,9);
+  assert.equal(paused.bodyState.score,0);
+  assert.equal(paused.speed,calibratedProfile.movement.baseSpeed);
+  assert.ok(paused.room.food?.length);
+
+  const run = createRun(paused.room,{...calibratedProfile,food:foodPickupRules});
   advanceTo(run,9);
   assert.equal(run.result,null);
   assert.ok(run.bodyState.score >= 60);

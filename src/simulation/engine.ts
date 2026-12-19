@@ -71,7 +71,8 @@ export function createRun(room:RoomDefinition,profile:PhysicsProfile=calibratedP
     speed:profile.movement.baseSpeed*speedMultiplier,speedMultiplier,manualBoost:false,time:0,result:null,activeBoost:null,pending:[],order:0,turns:[],
     distanceTravelled:0,lastTurnAt:null,lastTurnInputAt:null,lastTurnDistance:0,lastInputAt:null,
     sampleTurnJitter:sampleJitter,
-    bodyState:createBodyState(startingScore,targetLength,snapshot.food),nextFoodTick:profile.food?.intervalSeconds??Infinity,
+    bodyState:createBodyState(startingScore,targetLength,profile.food ? snapshot.food : undefined),
+    nextFoodTick:profile.food?.intervalSeconds??Infinity,
     rubbing:profile.rubbing ? {charge:0,speed:profile.movement.baseSpeed} : null,
     nextRubbingTick:profile.rubbing?.intervalSeconds??Infinity,
   };
@@ -185,7 +186,7 @@ function moveSnake(s:SimulationState,{from,to}:Motion,dt:number,f:number,hit:Hit
 
   const grownFromFood = Math.min(s.bodyState.pendingFoodLength, travelled);
   s.bodyState.pendingFoodLength -= grownFromFood;
-  s.bodyState.grownFoodLength += grownFromFood;
+  if (!s.manualBoost) s.bodyState.grownFoodLength += grownFromFood;
 
   s.time+=dt*f;
   if (s.trace) sampleTrace(s.trace,from,s.head,s.distanceTravelled,travelled);
@@ -243,9 +244,9 @@ function nextMove(s:SimulationState,targetSeconds:number,opponents?:readonly Sim
 
     const rubbing=s.profile.rubbing;
     if (rubbing && s.rubbing && s.nextRubbingTick<=s.time+EPSILON) {
-      const surfaceDistance = s.activeBoost?.distance ?? null;
-      const rubDistance = s.manualBoost ? 0 : surfaceDistance;
-      rubbing.advance(s.rubbing, rubDistance, s.bodyState.grownFoodLength);
+      const rubDistance = s.manualBoost ? 0 : s.activeBoost?.distance ?? null;
+      const eatenLength = s.manualBoost ? 0 : s.bodyState.grownFoodLength;
+      rubbing.advance(s.rubbing, rubDistance, eatenLength);
       s.bodyState.grownFoodLength = 0;
       s.speed = s.rubbing.speed * s.speedMultiplier;
       s.nextRubbingTick+=rubbing.intervalSeconds;
