@@ -88,7 +88,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
         <p>Start with <strong>Passive Target Practice</strong> in <strong>Pre-Built Maps</strong>. Three bots patrol among walls and snake segments. Try cutting off their escape routes with your body while avoiding their centerlines.</p>
         <p>Bots follow the same turn limits as players, with zero added latency or jitter. The map’s speed multiplier also applies to bots. They gain speed by rubbing alongside boostable surfaces. Each bot respawns on its own timer, so the run continues even when all bots are down.</p>
         <h4>Defensive/Looper</h4>
-        <p>Takes a compact opening and pulls in alongside its live tail before it reaches full length. Once it forms a loop, it expands when it sees a clear route back to a defensive lane. Close pressure can force it to abandon the loop and rebuild. Try <strong>Defensive Looper Practice</strong> to hunt a 4,000-point looper across repeated Freestyle respawns.</p>
+        <p>Takes a compact opening and pulls in alongside its live tail before it reaches full length. It then follows turns in its actual trail and can widen the loop as the tail clears a corner. It checks nearby opponents’ possible cuts and can leave the loop to escape and rebuild. Try <strong>Defensive Looper Practice</strong> to hunt a 4,000-point looper across repeated Freestyle respawns.</p>
       </section>
       <section>
         <h3>Map editor</h3>
