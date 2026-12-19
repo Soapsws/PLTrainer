@@ -19,6 +19,9 @@ const grid = validateRoom(hotspotGrid);
 const originalGrid = {...layoutFor(grid),hotspots:grid.hotspots!.map(spot=>({...spot,
   start:{min:2,max:6.5},repeat:{min:4.8,max:7.2},
 }))};
+const staggeredGrid = {...layoutFor(grid),hotspots:grid.hotspots!.map(spot=>({...spot,
+  start:{min:.75,max:9.75},repeat:{min:2.8,max:9.4},
+}))};
 const shortRespawnTimings = [
   {start:{min:1.1,max:2.15},warning:{min:.52,max:.78},active:{min:.56,max:.88},repeat:{min:.72,max:1.38}},
   {start:{min:.9,max:2.75},warning:{min:.62,max:.9},active:{min:.54,max:.86},repeat:{min:1.08,max:1.85}},
@@ -34,8 +37,8 @@ export const prebuiltMaps:readonly PrebuiltMap[] = [
   {id:'prebuilt:4-direction-wall-stake-trace',definition:validateRoom(wallStakeTrace)},
   {id:'prebuilt:corridor-navigation-1',definition:validateRoom(corridorNavigation)},
   {id:'prebuilt:small-canvas-fast-line',definition:validateRoom(smallCanvasFastLine),previousStartingScore:6600},
-  {id:'prebuilt:hotspot-grid',definition:grid,layoutUpdate:{id:'staggered-spawns',
-    previous:[originalGrid,shortRespawnGrid]}},
+  {id:'prebuilt:hotspot-grid',definition:grid,layoutUpdate:{id:'slightly-faster-spawns',
+    previous:[originalGrid,shortRespawnGrid,staggeredGrid]}},
   {id:'prebuilt:passive-target-practice',definition:targetPractice,layoutUpdate:{id:'obstacle-course',
     previous:[{...layoutFor(targetPractice),obstacles:[],passiveTargets:targetPractice.passiveTargets!.slice(0,1)}]}},
 ];

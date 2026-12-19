@@ -99,14 +99,14 @@ test('the obstacle course updates the original built-in layout and preserves cus
   assert.equal(installPrebuiltMaps({...library,rooms:[custom]},[map]).rooms[0],custom);
 });
 
-test('the Hotspot Grid update refreshes both previous layouts and preserves custom maps and records', () => {
+test('the Hotspot Grid update refreshes previous layouts and preserves custom maps and records', () => {
   const map = prebuiltMaps.find(map=>map.id==='prebuilt:hotspot-grid')!;
   for (const layout of map.layoutUpdate!.previous) {
     const previous = validateRoom({...map.definition,...layout,latencyMs:25});
     const saved = {...makeStored(previous,map.id),folderId:'practice',
       local:{lastDeath:null,starred:true,personalBest:{mode:'survival' as const,seconds:40.35}}};
     const library = {rooms:[saved],folders:[{id:'practice',name:'Practice'}],
-      installedPrebuiltMaps:[map.id,`${map.id}:layout:short-respawn-grid`]};
+      installedPrebuiltMaps:[map.id,`${map.id}:layout:short-respawn-grid`,`${map.id}:layout:staggered-spawns`]};
     const updated = installPrebuiltMaps(library,[map]);
     assert.deepEqual(updated.rooms[0],{...saved,definition:{...map.definition,latencyMs:25}});
     assert.equal(installPrebuiltMaps(updated,[map]),updated);
