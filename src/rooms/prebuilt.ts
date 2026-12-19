@@ -11,24 +11,33 @@ const folder = {id:'prebuilt-maps',name:'Pre-Built Maps'};
 
 type MapLayout = Pick<RoomDefinition,'arena'|'spawn'|'obstacles'|'passiveTargets'|'hotspots'>;
 export type PrebuiltMap = {id:string; definition:RoomDefinition; previousStartingScore?:number;
-  layoutUpdate?:{id:string; previous:MapLayout}};
+  layoutUpdate?:{id:string; previous:readonly MapLayout[]}};
 const layoutFor = ({arena,spawn,obstacles,passiveTargets,hotspots}:RoomDefinition):MapLayout =>
   ({arena,spawn,obstacles,...(passiveTargets!==undefined && {passiveTargets}),...(hotspots!==undefined && {hotspots})});
 const targetPractice = validateRoom(passiveTargetPractice);
 const grid = validateRoom(hotspotGrid);
+const originalGrid = {...layoutFor(grid),hotspots:grid.hotspots!.map(spot=>({...spot,
+  start:{min:2,max:6.5},repeat:{min:4.8,max:7.2},
+}))};
+const shortRespawnTimings = [
+  {start:{min:1.1,max:2.15},warning:{min:.52,max:.78},active:{min:.56,max:.88},repeat:{min:.72,max:1.38}},
+  {start:{min:.9,max:2.75},warning:{min:.62,max:.9},active:{min:.54,max:.86},repeat:{min:1.08,max:1.85}},
+  {start:{min:1.65,max:3.6},warning:{min:.68,max:1},active:{min:.68,max:1.04},repeat:{min:1.42,max:2.18}},
+];
+const shortRespawnGrid = {...layoutFor(grid),hotspots:grid.hotspots!.map(spot=>{
+  const outerAxes = Number(spot.x<1 || spot.x>3)+Number(spot.y<1 || spot.y>3);
+  return {...spot,radius:.515,...shortRespawnTimings[outerAxes]};
+})};
 
 // Keep IDs stable once published. New entries are installed independently.
 export const prebuiltMaps:readonly PrebuiltMap[] = [
   {id:'prebuilt:4-direction-wall-stake-trace',definition:validateRoom(wallStakeTrace)},
   {id:'prebuilt:corridor-navigation-1',definition:validateRoom(corridorNavigation)},
   {id:'prebuilt:small-canvas-fast-line',definition:validateRoom(smallCanvasFastLine),previousStartingScore:6600},
-  {id:'prebuilt:hotspot-grid',definition:grid,layoutUpdate:{id:'short-respawn-grid',previous:{
-    ...layoutFor(grid),
-    hotspots:grid.hotspots!.map(spot=>({...spot,radius:.4968530131128774,
-      start:{min:2,max:6.5},warning:{min:.85,max:1.35},active:{min:.35,max:.65},repeat:{min:4.8,max:7.2}})),
-  }}},
+  {id:'prebuilt:hotspot-grid',definition:grid,layoutUpdate:{id:'staggered-spawns',
+    previous:[originalGrid,shortRespawnGrid]}},
   {id:'prebuilt:passive-target-practice',definition:targetPractice,layoutUpdate:{id:'obstacle-course',
-    previous:{...layoutFor(targetPractice),obstacles:[],passiveTargets:targetPractice.passiveTargets!.slice(0,1)}}},
+    previous:[{...layoutFor(targetPractice),obstacles:[],passiveTargets:targetPractice.passiveTargets!.slice(0,1)}]}},
 ];
 
 export function installPrebuiltMaps(library:MapLibrary, pack=prebuiltMaps):MapLibrary {
@@ -50,8 +59,8 @@ export function installPrebuiltMaps(library:MapLibrary, pack=prebuiltMaps):MapLi
     const update = `${id}:layout:${layoutUpdate.id}`;
     if (installed.has(update)) continue;
     installed.add(update);
-    const previous = JSON.stringify(layoutUpdate.previous);
-    rooms = rooms.map(room=>room.id===id && JSON.stringify(layoutFor(room.definition))===previous
+    const previous = new Set(layoutUpdate.previous.map(layout=>JSON.stringify(layout)));
+    rooms = rooms.map(room=>room.id===id && previous.has(JSON.stringify(layoutFor(room.definition)))
       ? {...room,definition:{...room.definition,...layoutFor(definition)}} : room);
   }
   if (!pending.length && installed.size===installedCount) return library;

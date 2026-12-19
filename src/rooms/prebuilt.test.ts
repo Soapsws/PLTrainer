@@ -99,20 +99,23 @@ test('the obstacle course updates the original built-in layout and preserves cus
   assert.equal(installPrebuiltMaps({...library,rooms:[custom]},[map]).rooms[0],custom);
 });
 
-test('the Hotspot Grid update refreshes stock timings once and preserves custom maps and records', () => {
+test('the Hotspot Grid update refreshes both previous layouts and preserves custom maps and records', () => {
   const map = prebuiltMaps.find(map=>map.id==='prebuilt:hotspot-grid')!;
-  const previous = validateRoom({...map.definition,...map.layoutUpdate!.previous,latencyMs:25});
-  const saved = {...makeStored(previous,map.id),folderId:'practice',
-    local:{lastDeath:null,starred:true,personalBest:{mode:'survival' as const,seconds:40.35}}};
-  const library = {rooms:[saved],folders:[{id:'practice',name:'Practice'}],installedPrebuiltMaps:[map.id]};
-  const updated = installPrebuiltMaps(library,[map]);
-  assert.deepEqual(updated.rooms[0],{...saved,definition:{...map.definition,latencyMs:25}});
-  assert.equal(installPrebuiltMaps(updated,[map]),updated);
-  assert.equal(installPrebuiltMaps({...library,rooms:[]},[map]).rooms.length,0);
+  for (const layout of map.layoutUpdate!.previous) {
+    const previous = validateRoom({...map.definition,...layout,latencyMs:25});
+    const saved = {...makeStored(previous,map.id),folderId:'practice',
+      local:{lastDeath:null,starred:true,personalBest:{mode:'survival' as const,seconds:40.35}}};
+    const library = {rooms:[saved],folders:[{id:'practice',name:'Practice'}],
+      installedPrebuiltMaps:[map.id,`${map.id}:layout:short-respawn-grid`]};
+    const updated = installPrebuiltMaps(library,[map]);
+    assert.deepEqual(updated.rooms[0],{...saved,definition:{...map.definition,latencyMs:25}});
+    assert.equal(installPrebuiltMaps(updated,[map]),updated);
+    assert.equal(installPrebuiltMaps({...library,rooms:[]},[map]).rooms.length,0);
 
-  const [first,...other] = previous.hotspots!;
-  const custom = {...saved,definition:{...previous,hotspots:[{...first,repeat:10},...other]}};
-  assert.equal(installPrebuiltMaps({...library,rooms:[custom]},[map]).rooms[0],custom);
+    const [first,...other] = previous.hotspots!;
+    const custom = {...saved,definition:{...previous,hotspots:[{...first,repeat:10},...other]}};
+    assert.equal(installPrebuiltMaps({...library,rooms:[custom]},[map]).rooms[0],custom);
+  }
 });
 
 test('the published obstacle course loads with cardinal walls and snake segments on both fresh and existing installs', () => {
