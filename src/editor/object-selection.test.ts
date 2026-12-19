@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newRoom, timingBounds, validateRoom } from '../domain/model.ts';
-import { editObjectField, mapObjects, objectKey, objectsInBox, placeObjects, removeObjects, selectionBounds, sharedObjectFields, translateObjects, updateObjects } from './object-selection.ts';
+import { editObjectField, mapObjects, objectKey, objectsInBox, placeObjects, removeObjects, rotateObjects, selectionBounds, sharedObjectFields, snappedRotation, translateObjects, updateObjects } from './object-selection.ts';
 
 test('a mixed selection moves as a unit and deletes only selected objects', () => {
   const room = {...newRoom(), mode:'survival' as const, hotspots:[{id:'spot',x:30,y:10,radius:2,start:3,warning:2,active:1,repeat:7}]};
@@ -27,7 +27,25 @@ test('selection boxes use rotated object geometry and shared fields respect thic
   const bounds = selectionBounds([wall]);
   assert.deepEqual(objectsInBox([wall],{x:bounds.x,y:bounds.y,width:.1,height:.1}),[]);
   assert.deepEqual(objectsInBox([wall,segment],bounds),[wall]);
-  assert.deepEqual(sharedObjectFields([wall,segment]),['width','rotation','boostable']);
+  assert.deepEqual(sharedObjectFields([wall,segment]),['width','boostable']);
+});
+
+test('rotation snaps to quarter-turns, including a wall with an existing off-axis angle', () => {
+  const pivot = {x:0,y:0}, start = {x:0,y:-1};
+  assert.equal(snappedRotation(pivot,start,{x:.5,y:-1}),0);
+  assert.equal(snappedRotation(pivot,start,{x:1,y:-.5}),90);
+  assert.equal(snappedRotation(pivot,start,{x:-1,y:0}),270);
+  assert.equal(snappedRotation(pivot,start,{x:.3,y:-1},70),20);
+});
+
+test('a mixed group rotates rigidly and a blocked turn leaves the whole group alone', () => {
+  const room = {...newRoom(),mode:'navigation' as const,goal:{x:20,y:10,width:3,height:2}};
+  const [wall,,goal] = mapObjects(room);
+  const pivot = {x:20,y:12};
+  const turned = rotateObjects(room,[wall,goal],pivot,90);
+  assert.deepEqual(turned?.[0].value,{...wall.value,x:20,y:0,rotation:90});
+  assert.deepEqual(turned?.[1].value,{x:20,y:12,width:2,height:3});
+  assert.equal(rotateObjects(room,[wall,goal],{x:0,y:0},90),null);
 });
 
 test('group paste preserves offsets and refuses duplicate Navigation goals', () => {

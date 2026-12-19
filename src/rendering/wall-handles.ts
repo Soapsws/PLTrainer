@@ -1,4 +1,4 @@
-import type { Obstacle, Point, Rect } from '../domain/model.ts';
+import { contains, type Obstacle, type Point, type Rect } from '../domain/model.ts';
 import { fitObstacle, rectCenter, rotateAround, rotateOffset, type RotatedRect } from '../domain/obstacles.ts';
 
 export type WallEdge = 'left' | 'right' | 'top' | 'bottom';
@@ -18,9 +18,70 @@ export function wallHandles(wall: EditableRect, worldPerPixel: number): {edge: W
     .map(({edge,center})=>({edge,center:rotateAround({x:midX,y:midY},center,wall.rotation ?? 0)}));
 }
 
-export function rotationHandle(wall:Obstacle, pixel:number):Point {
-  const center = rectCenter(wall);
-  return rotateAround(center,{x:center.x,y:wall.y-41*pixel},wall.rotation ?? 0);
+export type RotationWidget = {pivot:Point; handle:Point; active?:boolean; blocked?:boolean};
+
+export function rotationWidget(bounds:Rect, viewport:Rect, pixel:number):RotationWidget {
+  const pivot = rectCenter(bounds);
+  const offset = 37*pixel;
+  const inset = 12*pixel;
+  const visible = {x:viewport.x+inset,y:viewport.y+inset,width:viewport.width-2*inset,height:viewport.height-2*inset};
+  const handles = [
+    {x:pivot.x,y:bounds.y-offset},
+    {x:bounds.x+bounds.width+offset,y:pivot.y},
+    {x:pivot.x,y:bounds.y+bounds.height+offset},
+    {x:bounds.x-offset,y:pivot.y},
+  ];
+  const compact = [
+    {x:pivot.x,y:pivot.y-offset},
+    {x:pivot.x+offset,y:pivot.y},
+    {x:pivot.x,y:pivot.y+offset},
+    {x:pivot.x-offset,y:pivot.y},
+  ];
+  return {pivot,handle:[...handles,...compact].find(handle=>contains(visible,handle)) ?? handles[0]};
+}
+
+export function paintRotationWidget(ctx:CanvasRenderingContext2D,widget:RotationWidget,pixel:number) {
+  const {pivot,handle,active,blocked} = widget;
+  const radius = Math.hypot(handle.x-pivot.x,handle.y-pivot.y);
+  const color = blocked ? '#ff9c9c' : '#fff6a5';
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.5*pixel;
+  if (active) {
+    ctx.save();
+    ctx.globalAlpha = .55;
+    ctx.setLineDash([3*pixel,4*pixel]);
+    ctx.beginPath();
+    ctx.arc(pivot.x,pivot.y,radius,0,2*Math.PI);
+    ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();
+    for (const [dx,dy] of [[1,0],[0,1],[-1,0],[0,-1]]) {
+      ctx.moveTo(pivot.x+dx*(radius-5*pixel),pivot.y+dy*(radius-5*pixel));
+      ctx.lineTo(pivot.x+dx*(radius+5*pixel),pivot.y+dy*(radius+5*pixel));
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(pivot.x,pivot.y,3*pixel,0,2*Math.PI);
+    ctx.fill();
+  }
+  const stem = active ? 1 : Math.min(1,27*pixel/radius);
+  ctx.beginPath();
+  ctx.moveTo(handle.x+(pivot.x-handle.x)*stem,handle.y+(pivot.y-handle.y)*stem);
+  ctx.lineTo(handle.x,handle.y);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(handle.x,handle.y,11*pixel,0,2*Math.PI);
+  ctx.fillStyle = '#142831';
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.font = `bold ${16*pixel}px system-ui`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('↻',handle.x,handle.y);
+  ctx.restore();
 }
 
 export function wallHandleAt(wall: EditableRect, point: Point, worldPerPixel: number): WallEdge | undefined {

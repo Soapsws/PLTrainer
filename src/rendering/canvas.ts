@@ -2,7 +2,7 @@ import {directionBetween,modeFor,roomGoal,vector,type Point,type RoomDefinition}
 import type {SimulationState} from '../simulation/engine.ts';
 import type {TraceRun} from '../simulation/trace-scoring.ts';
 import { sampleHead } from './head.ts';
-import { rotationHandle, wallHandles } from './wall-handles.ts';
+import { paintRotationWidget, rotationWidget, wallHandles } from './wall-handles.ts';
 import { obstacleCorners } from '../domain/obstacles.ts';
 import { defaultColors, type Colors } from './colors.ts';
 import { arenaBackdrop, paintArena, paintWall } from './arena.ts';
@@ -140,17 +140,6 @@ if (handlePixelSize) {
       ctx.restore();
     }
   }
-  if (selectedWall) {
-    const center = rotationHandle(selectedWall,pixel);
-    ctx.beginPath();
-    ctx.arc(center.x,center.y,9*pixel,0,2*Math.PI);
-    ctx.fillStyle = '#142831';
-    ctx.fill();
-    ctx.strokeStyle = '#fff6a5';
-    ctx.stroke();
-    ctx.fillStyle = '#fff6a5';
-    ctx.fillText('↻',center.x,center.y);
-  }
 }
 paintFood(ctx,t,room.food,run);
 const tracer = modeFor(room)==='tracer';
@@ -233,5 +222,11 @@ if (run) {
     ctx.stroke();
     ctx.restore();
   }
+}
+const rotation = appearance?.editor;
+if (handlePixelSize && rotation?.rotationBounds) {
+  const pixel = handlePixelSize/t.scale;
+  const viewport = {...inverse(t,{x:0,y:0}),width:ctx.canvas.width/t.scale,height:ctx.canvas.height/t.scale};
+  paintRotationWidget(ctx,rotation.rotationDrag ?? rotationWidget(rotation.rotationBounds,viewport,pixel),pixel);
 }
 ctx.restore();}

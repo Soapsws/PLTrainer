@@ -1,5 +1,5 @@
-import { contains, hotspotBounds, maxHotspots, modeFor, timingBounds, type Hotspot, type Obstacle, type Point, type Rect, type RoomDefinition } from '../domain/model.ts';
-import { fitObstacle, obstacleBounds, obstacleContains, obstacleCorners } from '../domain/obstacles.ts';
+import { contains, hotspotBounds, insideArena, maxHotspots, modeFor, timingBounds, type Hotspot, type Obstacle, type Point, type Rect, type RoomDefinition } from '../domain/model.ts';
+import { fitObstacle, obstacleBounds, obstacleContains, obstacleCorners, obstacleEpsilon, rectCenter, rotateAround } from '../domain/obstacles.ts';
 import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
 import { segmentRectFraction } from '../physics/geometry.ts';
 
@@ -70,6 +70,39 @@ export function objectsClearSpawn(room:RoomDefinition,objects:MapObject[]) {
   return objects.every(object=>object.kind!=='wall' || points.every(point=>!obstacleContains(object.value,point)));
 }
 
+export function snappedRotation(pivot:Point,start:Point,current:Point,initialAngle=0) {
+  const angle = (point:Point) => Math.atan2(point.y-pivot.y,point.x-pivot.x);
+  const degrees = (angle(current)-angle(start))*180/Math.PI+initialAngle;
+  const turn = Math.round(degrees/90)*90-initialAngle;
+  return ((turn%360)+360)%360;
+}
+
+export function rotateObjects(room:RoomDefinition,objects:MapObject[],pivot:Point,degrees:number):MapObject[]|null {
+  if (!(degrees%360)) return objects;
+  const rotated = objects.map((object):MapObject=>{
+    if (object.kind==='hotspot') {
+      return {...object,value:{...object.value,...rotateAround(pivot,object.value,degrees)}};
+    }
+    const center = rotateAround(pivot,rectCenter(object.value),degrees);
+    if (object.kind==='wall') {
+      const rotation = (((object.value.rotation ?? 0)+degrees)%360+360)%360;
+      return {...object,value:{...object.value,x:center.x-object.value.width/2,y:center.y-object.value.height/2,rotation}};
+    }
+    const swap = Math.abs(degrees%180)===90;
+    const width = swap ? object.value.height : object.value.width;
+    const height = swap ? object.value.width : object.value.height;
+    return {...object,value:{x:center.x-width/2,y:center.y-height/2,width,height}};
+  });
+  const fits = rotated.every(object=>{
+    if (object.kind==='hotspot') return insideArena(object.value,room.arena);
+    const bounds = obstacleBounds(object.value);
+    const tolerance = object.kind==='wall' ? obstacleEpsilon : 0;
+    return bounds.x>=-tolerance && bounds.y>=-tolerance &&
+      bounds.x+bounds.width<=room.arena.width+tolerance && bounds.y+bounds.height<=room.arena.height+tolerance;
+  });
+  return fits && objectsClearSpawn(room,rotated) ? rotated : null;
+}
+
 export function placeObjects(room:RoomDefinition,objects:MapObject[],point:Point):MapObject[]|null {
   const walls = objects.filter(object=>object.kind==='wall');
   const hotspots = objects.filter(object=>object.kind==='hotspot');
@@ -84,7 +117,7 @@ export function placeObjects(room:RoomDefinition,objects:MapObject[],point:Point
   return placed;
 }
 
-const wallFields = ['width','height','rotation','boostable'] as const;
+const wallFields = ['width','height','boostable'] as const;
 const hotspotFields = ['radius','startMin','startMax','warningMin','warningMax','activeMin','activeMax','repeat','repeatMin','repeatMax'] as const;
 export type ObjectField = typeof wallFields[number] | typeof hotspotFields[number];
 
@@ -115,7 +148,7 @@ export function objectFieldValue(object:MapObject,key:ObjectField):number|boolea
     return timingBounds(object.value[timing]!)[bound];
   }
   if (key==='width' || key==='height') return object.value[key];
-  if (object.kind==='wall') return key==='boostable' ? object.value.boostable : object.value.rotation ?? 0;
+  if (object.kind==='wall' && key==='boostable') return object.value.boostable;
   return 0;
 }
 
@@ -145,10 +178,6 @@ export function editObjectField(object:MapObject,key:ObjectField,value:number|bo
       spot.repeat = min===max ? min : {min,max};
     }
     return {...object,value:spot};
-  }
-  if (key==='rotation' && object.kind==='wall') {
-    const fitted = fitObstacle({...object.value,rotation:((value%360)+360)%360},arena);
-    return fitted && {...object,value:fitted};
   }
   if (key!=='width' && key!=='height' || value<=0) return null;
   const rect = object.value;

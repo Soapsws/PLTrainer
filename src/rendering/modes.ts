@@ -2,8 +2,9 @@ import { hotspotBounds, modeFor, roomGoal, type Point, type Rect, type RoomDefin
 import { hotspotPhase } from '../simulation/modes.ts';
 import type { SimulationState } from '../simulation/engine.ts';
 import type { Colors } from './colors.ts';
+import type { RotationWidget } from './wall-handles.ts';
 
-export type EditorOverlay = {tracePreview?:Point; traceHandles?:boolean; hotspotHandles?:boolean; hotspotId?:string; pastePreview?:Rect & {rotation?:number}|null; goalSelected?:boolean; groupOutlines?:Point[][]; selectionBox?:Rect|null};
+export type EditorOverlay = {tracePreview?:Point; traceHandles?:boolean; hotspotHandles?:boolean; hotspotId?:string; pastePreview?:Rect & {rotation?:number}|null; goalSelected?:boolean; groupOutlines?:Point[][]; selectionBox?:Rect|null; rotationBounds?:Rect; rotationDrag?:RotationWidget|null};
 
 export function paintGoal(ctx:CanvasRenderingContext2D, goal:Rect, pixel:number, color:string) {
   ctx.fillStyle = color+'2a';

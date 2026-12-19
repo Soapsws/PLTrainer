@@ -6,13 +6,13 @@ import { ScreenCamDialog } from './ScreenCamDialog.tsx';
 import { capturePNG,loadScreenCamSettings,saveScreenCamSettings } from './rendering/screen-cam.ts';
 import{cloneRoom,defaultNavigationGoal,directionBetween,hotspotBounds,directions,gameModeNames,gameModes,maxTraceVertices,modeFor,maxLatencyMs,maxStartingScore,newRoom,roomGoal,roomJSON,switchRoomMode,validateCountdown,validateLatency,validateRoom,validateSpeedMultiplier,validateStartingScore,type Direction,type GameMode,type Obstacle,type Point,type Rect,type RoomDefinition,type StoredRoom}from'./domain/model.ts';
 import{loadLibrary,makeStored,saveLibrary}from'./rooms/repository.ts';import{advanceTo,createRun,createTraceRecording,endTraceRecording,findBoostSurface,queueDirection,queueManualBoost,type SimulationState}from'./simulation/engine.ts';import{fit,fitTraceReview,inverse,paint,type SnakeDisplayMode,type Transform}from'./rendering/canvas.ts';import './style.css';
-import { resizeObstacle, resizeWallEdge, rotationHandle, wallHandleAt, type WallEdge } from './rendering/wall-handles.ts';
-import { fitObstacle, obstacleContains, rectCenter } from './domain/obstacles.ts';
+import { resizeObstacle, resizeWallEdge, rotationWidget, wallHandleAt, type RotationWidget, type WallEdge } from './rendering/wall-handles.ts';
+import { fitObstacle, obstacleContains, rotateAround } from './domain/obstacles.ts';
 import { minSnakeThickness, maxSnakeThickness } from './physics/snake-size.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
 import { SelectionInspector } from './editor/SelectionInspector.tsx';
-import { editObjectField,mapObjects,objectKey,objectOutline,objectsClearSpawn,objectsInBox,placeObjects,removeObjects,selectionBounds,selectionRect,translateObjects,updateObjects,type MapObject,type ObjectField } from './editor/object-selection.ts';
+import { editObjectField,mapObjects,objectKey,objectOutline,objectsClearSpawn,objectsInBox,placeObjects,removeObjects,rotateObjects,selectionBounds,selectionRect,snappedRotation,translateObjects,updateObjects,type MapObject,type ObjectField } from './editor/object-selection.ts';
 import {recordDraft,startHistory,undoDraft} from './editor/history.ts';
 import {moveTraceStart,pointInArena} from './editor/trace-path.ts';
 import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,type WallCopy} from './editor/map-clipboard.ts';
@@ -39,7 +39,7 @@ const nextDisplayMode = (mode:SnakeDisplayMode):SnakeDisplayMode =>
 
 function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawRef,resetViewRef,allowNavigation=false,displayMode='snake',colors=defaultColors,editorOverlay}:{
   room:RoomDefinition;run?:SimulationState|null;selected?:string|null;
-  onPointer?:(p:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean)=>string|void;
+  onPointer?:(p:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean,viewport:Rect)=>string|void;
   onMapClick?:(point:Point,worldPerPixel:number,client:Point,secondary:boolean)=>void;
   onSelectionBox?:(box:Rect|null,commit:boolean)=>void;
   drawRef?:React.RefObject<(()=>void)|null>;
@@ -152,7 +152,8 @@ function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawR
     const box = canvas.getBoundingClientRect();
     const dpr = devicePixelRatio || 1;
     const point = inverse(tr.current,{x:(client.x-box.left)*dpr,y:(client.y-box.top)*dpr});
-    return {point,worldPerPixel:dpr/tr.current.scale};
+    const viewport = {...inverse(tr.current,{x:0,y:0}),width:canvas.width/tr.current.scale,height:canvas.height/tr.current.scale};
+    return {point,worldPerPixel:dpr/tr.current.scale,viewport};
   };
   const pointer = (event: React.PointerEvent<HTMLCanvasElement>, kind: 'down'|'move'|'up'|'cancel') => {
     if ((!onPointer && !navigable) || !event.isPrimary) return;
@@ -195,14 +196,14 @@ function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawR
       }
     }
 
-    const {point,worldPerPixel} = mapPoint(canvas,client);
-    const cursor = drag?.pan ? undefined : onPointer?.(point,kind==='cancel' ? 'up' : kind,worldPerPixel,event.shiftKey);
+    const {point,worldPerPixel,viewport} = mapPoint(canvas,client);
+    const cursor = drag?.pan ? undefined : onPointer?.(point,kind==='cancel' ? 'up' : kind,worldPerPixel,event.shiftKey,viewport);
 
     if (kind === 'down') {
       const pan = navigable && (!onPointer || cursor === 'grab')
         ? {x:view.current.x,y:view.current.y}
         : undefined;
-      pointerDrag.current = {id:event.pointerId,start:client,pan,moved:false,menu:Boolean(onMapClick && !event.shiftKey && cursor!=='crosshair')};
+      pointerDrag.current = {id:event.pointerId,start:client,pan,moved:false,menu:Boolean(onMapClick && !event.shiftKey && cursor!=='crosshair' && cursor!=='grabbing')};
       canvas.setPointerCapture(event.pointerId);
       canvas.style.cursor = pan ? 'grabbing' : cursor ?? '';
     } else {
@@ -509,8 +510,9 @@ function MapDialog({map,kind,onClose,onDelete,onDownload}:{
 
 type EditorDrag =
   | {kind:'group-move'; start:Point; original:MapObject[]}
+  | {kind:'rotate'; start:Point; original:MapObject[]; widget:RotationWidget; initialAngle:number; attempted?:number}
   | {kind:'wall-edge'; edge:WallEdge; start:Point; original:Obstacle}
-  | {kind:'wall-move'|'wall-corner'|'wall-rotate'; start:Point; original:Obstacle}
+  | {kind:'wall-move'|'wall-corner'; start:Point; original:Obstacle}
   | {kind:'goal-move'; start:Point; original:Rect}
   | {kind:'goal-edge'; edge:WallEdge; start:Point; original:Rect}
   | {kind:'spawn'; start:Point; original:Point}
@@ -573,6 +575,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const [goalSelected,setGoalSelected] = useState(false);
   const [groupKeys,setGroupKeys] = useState<string[]>([]);
   const [marquee,setMarquee] = useState<Rect|null>(null);
+  const [rotationDrag,setRotationDrag] = useState<RotationWidget|null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const [mode,setMode] = useState<'visual'|'json'>('visual');
   const [jsonOverride,setJson] = useState<string|null>(null);
@@ -627,6 +630,9 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const groupObjects = objects.filter(object=>groupKeys.includes(objectKey(object)));
   const selection = groupKeys.length ? groupObjects : objects.filter(object=>object.kind==='wall' ? object.value.id===sel
     : object.kind==='hotspot' ? object.value.id===tools.hotspotId : goalSelected);
+  const rotationObjects:MapObject[] = groupObjects.length>1 ? groupObjects : selected ? [{kind:'wall',value:selected}]
+    : goalSelected && gameMode==='navigation' && goal ? [{kind:'goal',value:goal}] : [];
+  const rotationBounds = !tools.active && rotationObjects.length ? selectionBounds(rotationObjects) : undefined;
   const selectObjects = (next:MapObject[]) => {
     const single = next.length===1 ? next[0] : undefined;
     tools.reset();
@@ -798,7 +804,9 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (box) setComponentMenu(null);
     if (box && commit) selectObjects(objectsInBox(objects,box));
   };
-  const onPointer = (point: Point, kind: 'down' | 'move' | 'up', worldPerPixel: number, shiftKey:boolean) => {
+  const onPointer = (point:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean,viewport:Rect) => {
+    const widget = rotationBounds && rotationWidget(rotationBounds,viewport,worldPerPixel);
+    const onRotate = widget && Math.hypot(point.x-widget.handle.x,point.y-widget.handle.y)<=12*worldPerPixel;
     if (kind==='down') {
       gesture.current = Symbol();
       if (shiftKey) {
@@ -810,6 +818,13 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         }
         return 'default';
       }
+      if (onRotate && widget) {
+        const initialAngle = rotationObjects.length===1 ? selected?.rotation ?? 0 : 0;
+        drag.current = {kind:'rotate',start:point,original:rotationObjects,widget,initialAngle};
+        setRotationDrag({...widget,active:true});
+        setComponentMenu(null);
+        return 'grabbing';
+      }
       const hit = groupKeys.length && objectAt(point,worldPerPixel);
       if (!tools.active && hit && groupObjects.length>1 && groupKeys.includes(objectKey(hit))) {
         drag.current = {kind:'group-move',start:point,original:groupObjects};
@@ -820,6 +835,24 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     }
     const group = gesture.current;
     if (kind==='up') gesture.current = undefined;
+    if (drag.current?.kind==='rotate') {
+      const active = drag.current;
+      const {pivot,handle} = active.widget;
+      if (kind==='up') {
+        drag.current = null;
+        setRotationDrag(null);
+      } else if ((active.attempted!==undefined || Math.hypot(point.x-active.start.x,point.y-active.start.y)>=4*worldPerPixel) &&
+          Math.hypot(point.x-pivot.x,point.y-pivot.y)>8*worldPerPixel) {
+        const degrees = snappedRotation(pivot,active.start,point,active.initialAngle);
+        if (degrees!==active.attempted) {
+          active.attempted = degrees;
+          const rotated = rotateObjects(draft,active.original,pivot,degrees);
+          setRotationDrag({pivot,handle:rotateAround(pivot,handle,degrees),active:true,blocked:!rotated});
+          if (rotated) change(room=>updateObjects(room,rotated),group);
+        }
+      }
+      return 'grabbing';
+    }
     if (drag.current?.kind==='group-move') {
       const {start,original} = drag.current;
       if (kind==='up') drag.current = null;
@@ -841,8 +874,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     }
 
     const onSpawn = Math.hypot(point.x-spawn.x,point.y-spawn.y) < 12*worldPerPixel;
-    const rotate = selected && rotationHandle(selected,worldPerPixel);
-    const onRotate = rotate && Math.hypot(point.x-rotate.x,point.y-rotate.y)<=10*worldPerPixel;
     const edge = selected && wallHandleAt(selected, point, worldPerPixel);
     const goalEdge = goal && wallHandleAt(goal,point,worldPerPixel);
     if (kind === 'down') {
@@ -854,10 +885,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           : {kind:'spawn',start,original:draft.spawn};
         setSel(null);
         return 'move';
-      }
-      if (onRotate && selected) {
-        drag.current = {kind:'wall-rotate',start,original:{...selected}};
-        return 'grabbing';
       }
       if (goal && (goalEdge || containsPoint(goal,point))) {
         setGoalSelected(gameMode==='navigation');
@@ -902,19 +929,12 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           if (wall) Object.assign(wall, resizeObstacle(active.original, active.edge, delta, room.arena));
           break;
         }
-        case 'wall-rotate':
         case 'wall-move':
         case 'wall-corner': {
           const wall = room.obstacles.find(wall => wall.id === active.original.id);
           if (!wall) break;
           const next = {...active.original};
-          if (active.kind === 'wall-rotate') {
-            const center = rectCenter(active.original);
-            const angle = (p:Point) => Math.atan2(p.y-center.y,p.x-center.x);
-            if (Math.hypot(point.x-center.x,point.y-center.y)<=worldPerPixel) break;
-            const degrees = (angle(point)-angle(start))*180/Math.PI+(next.rotation ?? 0);
-            next.rotation = (Math.round(degrees)%360+360)%360;
-          } else if (active.kind === 'wall-move') {
+          if (active.kind === 'wall-move') {
             next.x += delta.x;
             next.y += delta.y;
           } else {
@@ -948,7 +968,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     },group);
     if (active.kind === 'wall-edge') return wallResizeCursor(active.edge,active.original.rotation);
     if (active.kind === 'goal-edge') return wallResizeCursor(active.edge);
-    if (active.kind === 'wall-rotate') return 'grabbing';
     return active.kind === 'wall-corner' ? 'nwse-resize' : 'move';
   };
   const deleteWall = () => {
@@ -1031,6 +1050,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     tools.reset();
     drag.current = null;
     gesture.current = undefined;
+    setRotationDrag(null);
     setSel(null);
     setGroupKeys([]);
     setGoalSelected(false);
@@ -1091,7 +1111,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     <div className="editor-main">
       <section className="map-panel">
         <CanvasView room={draft} colors={colors} displayMode={displayMode} selected={sel} allowNavigation
-          editorOverlay={{...tools.overlay,pastePreview,goalSelected,groupOutlines:groupObjects.map(objectOutline),selectionBox:marquee}}
+          editorOverlay={{...tools.overlay,pastePreview,goalSelected,groupOutlines:groupObjects.map(objectOutline),selectionBox:marquee,rotationBounds,rotationDrag}}
           onPointer={mode==='visual' ? onPointer : undefined}
           onMapClick={mode==='visual' ? openComponentMenu : undefined}
           onSelectionBox={mode==='visual' ? onSelectionBox : undefined}/>
@@ -1179,8 +1199,6 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
               });
               else setNum('obstacle',k,n);
             }}/>
-            <label>Rotation (°)<input type="number" step="any" value={selected.rotation ?? 0}
-              onChange={e=>editSelectedWall(wall=>({...wall,rotation:Number(e.target.value)}))}/></label>
             <label className="check"><input type="checkbox" checked={selected.boostable} onChange={e=>change(r=>{r.obstacles.find(o=>o.id===sel)!.boostable=e.target.checked})}/>
               {selectedIsSegment ? 'Boostable centerline' : 'Boostable edges'}</label>
             <button type="button" aria-keyshortcuts="Backspace" onClick={deleteWall}>

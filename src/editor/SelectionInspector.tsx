@@ -1,7 +1,7 @@
 import { objectFieldValue, selectionBounds, sharedObjectFields, type MapObject, type ObjectField } from './object-selection.ts';
 
 const labels:Record<ObjectField,string> = {
-  width:'Width',height:'Height',rotation:'Rotation (°)',boostable:'Boostable',radius:'Half-size',
+  width:'Width',height:'Height',boostable:'Boostable',radius:'Half-size',
   startMin:'First warning min (s)',startMax:'First warning max (s)',
   warningMin:'Warning min (s)',warningMax:'Warning max (s)',
   activeMin:'Lethal min (s)',activeMax:'Lethal max (s)',
