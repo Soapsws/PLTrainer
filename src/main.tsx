@@ -14,6 +14,7 @@ import {useModeTools} from './editor/mode-tools.tsx';
 import { ObjectColors, SelectionInspector } from './editor/SelectionInspector.tsx';
 import { editObjectField,isObjectColorField,mapObjects,objectKey,objectOutline,objectsClearSpawn,objectsInBox,placeObjects,removeObjects,rotateObjects,selectionBounds,selectionRect,snappedRotation,translateObjects,updateObjects,type MapObject,type ObjectField,type ObjectFieldValue } from './editor/object-selection.ts';
 import {recordDraft,startHistory,undoDraft} from './editor/history.ts';
+import {resizeArena} from './editor/arena-resize.ts';
 import {moveTraceStart,pointInArena} from './editor/trace-path.ts';
 import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,type WallCopy} from './editor/map-clipboard.ts';
 import type {EditorOverlay} from './rendering/modes.ts';
@@ -72,7 +73,8 @@ function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawR
       const box=c.getBoundingClientRect(),dpr=devicePixelRatio||1;
       const w=Math.round(box.width*dpr),h=Math.round(box.height*dpr);
       if(c.width!==w||c.height!==h){c.width=w;c.height=h}
-      let t = fit(room, w, h, 25 * dpr);
+      const resize = appearanceRef.current.editor?.arenaResize;
+      let t = fit(resize ? {...room,arena:resize.arena} : room, w, h, 25 * dpr);
       const reviewPath = run?.recordedPath ?? run?.trace?.traveledPath;
       if (run?.result && reviewPath) {
         t = fitTraceReview(reviewPath,w,h,dpr,run.trace);
@@ -101,6 +103,8 @@ function CanvasView({room,run,selected,onPointer,onMapClick,onSelectionBox,drawR
           oy: h / 2 + (t.oy - h / 2) * zoom + y * dpr,
         };
       }
+      if (resize?.edge==='left') t.ox += (resize.arena.width-room.arena.width)*t.scale;
+      if (resize?.edge==='top') t.oy += (resize.arena.height-room.arena.height)*t.scale;
       tr.current=t;
       paint(c.getContext('2d')!,room,t,run,selected,editable ? dpr : undefined,
         {...appearanceRef.current,devicePixelRatio:dpr});
@@ -531,6 +535,7 @@ function MapDialog({map,kind,onClose,onDelete,onDownload}:{
 type EditorDrag =
   | {kind:'group-move'; start:Point; original:MapObject[]}
   | {kind:'rotate'; start:Point; original:MapObject[]; widget:RotationWidget; initialAngle:number; attempted?:number}
+  | {kind:'arena-edge'; edge:WallEdge; start:Point; original:RoomDefinition}
   | {kind:'wall-edge'; edge:WallEdge; start:Point; original:Obstacle}
   | {kind:'wall-move'|'wall-corner'; start:Point; original:Obstacle}
   | {kind:'goal-move'; start:Point; original:Rect}
@@ -541,6 +546,13 @@ type EditorDrag =
 function containsPoint(rect: Rect, point: Point) {
   return point.x >= rect.x && point.x <= rect.x + rect.width &&
     point.y >= rect.y && point.y <= rect.y + rect.height;
+}
+
+function onArenaBorder(arena:RoomDefinition['arena'],point:Point,pixel:number) {
+  const tolerance = 6*pixel;
+  return point.x >= -tolerance && point.x <= arena.width+tolerance &&
+    point.y >= -tolerance && point.y <= arena.height+tolerance &&
+    Math.min(Math.abs(point.x),Math.abs(point.y),Math.abs(point.x-arena.width),Math.abs(point.y-arena.height)) <= tolerance;
 }
 
 function nearBottomRight(rect: Rect, point: Point, worldPerPixel: number) {
@@ -594,6 +606,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const [sel,setSel] = useState<string|null>(null);
   const [goalSelected,setGoalSelected] = useState(false);
   const [groupKeys,setGroupKeys] = useState<string[]>([]);
+  const [arenaSelected,setArenaSelected] = useState(false);
+  const [arenaResize,setArenaResize] = useState<EditorOverlay['arenaResize']>(null);
   const [marquee,setMarquee] = useState<Rect|null>(null);
   const [rotationDrag,setRotationDrag] = useState<RotationWidget|null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -656,6 +670,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const selectObjects = (next:MapObject[]) => {
     const single = next.length===1 ? next[0] : undefined;
     tools.reset();
+    setArenaSelected(false);
     setGroupKeys(next.length>1 ? next.map(objectKey) : []);
     setSel(single?.kind==='wall' ? single.value.id : null);
     tools.selectHotspot(single?.kind==='hotspot' ? single.value.id : '');
@@ -679,6 +694,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     return wall && {kind:'wall',value:wall};
   };
   const openComponentMenu = (point:Point, worldPerPixel:number, client:Point, secondary:boolean) => {
+    if (!secondary && arenaSelected && wallHandleAt({x:0,y:0,...draft.arena},point,worldPerPixel)) return;
+    if (secondary) setArenaSelected(false);
     const hit = objectAt(point,worldPerPixel);
     if (groupObjects.length && !secondary) return;
     if (secondary && hit && groupKeys.includes(objectKey(hit))) {
@@ -712,7 +729,10 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       setSel(null);
       tools.selectHotspot('');
       setComponentMenu({kind:'paste',point,client});
-    } else setComponentMenu(null);
+    } else {
+      if (!secondary && containsPoint({x:0,y:0,...draft.arena},point)) setArenaSelected(true);
+      setComponentMenu(null);
+    }
   };
   const copyComponent = () => {
     if (componentMenu?.kind!=='copy') return;
@@ -774,6 +794,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const beginJSON = () => {
     if (mode==='json') return;
     tools.reset();
+    setArenaSelected(false);
     setGroupKeys([]);
     setComponentMenu(null);
     setJson(null);
@@ -789,6 +810,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
   const applyDefinition = (definition:RoomDefinition) => {
     tools.reset();
     drag.current = null;
+    setArenaSelected(false);
+    setArenaResize(null);
     setGroupKeys([]);
     setHistory(previous=>recordDraft(previous,definition));
     setJson(null);
@@ -825,6 +848,9 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (box && commit) selectObjects(objectsInBox(objects,box));
   };
   const onPointer = (point:Point,kind:'down'|'move'|'up',worldPerPixel:number,shiftKey:boolean,viewport:Rect) => {
+    const canvasPoint = {x:point.x-viewport.x,y:point.y-viewport.y};
+    const arenaEdge = arenaSelected && wallHandleAt({x:0,y:0,...draft.arena},point,worldPerPixel);
+    const border = onArenaBorder(draft.arena,point,worldPerPixel);
     const widget = rotationBounds && rotationWidget(rotationBounds,viewport,worldPerPixel);
     const onRotate = widget && Math.hypot(point.x-widget.handle.x,point.y-widget.handle.y)<=12*worldPerPixel;
     if (kind==='down') {
@@ -837,6 +863,11 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             ? selection.filter(object=>objectKey(object)!==key) : [...selection,hit]);
         }
         return 'default';
+      }
+      if (!tools.active && arenaEdge) {
+        drag.current = {kind:'arena-edge',edge:arenaEdge,start:canvasPoint,original:draft};
+        setArenaResize({edge:arenaEdge,arena:draft.arena});
+        return wallResizeCursor(arenaEdge);
       }
       if (onRotate && widget) {
         const initialAngle = rotationObjects.length===1 ? selected?.rotation ?? 0 : 0;
@@ -882,9 +913,23 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
       },group);
       return 'move';
     }
+    if (drag.current?.kind==='arena-edge') {
+      const {edge,start,original} = drag.current;
+      if (kind==='up') {
+        drag.current = null;
+        setArenaResize(null);
+      } else if (kind==='move') {
+        const resized = resizeArena(original,edge,{x:canvasPoint.x-start.x,y:canvasPoint.y-start.y});
+        setHistory(previous=>recordDraft(previous,resized,group));
+      }
+      return wallResizeCursor(edge);
+    }
     const toolCursor = drag.current ? undefined : tools.pointer(point,kind,worldPerPixel,group);
     if (toolCursor !== undefined) {
-      if (kind==='down') setSel(null);
+      if (kind==='down') {
+        setSel(null);
+        setArenaSelected(false);
+      }
       return toolCursor;
     }
 
@@ -897,6 +942,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     const edge = selected && wallHandleAt(selected, point, worldPerPixel);
     const goalEdge = goal && wallHandleAt(goal,point,worldPerPixel);
     if (kind === 'down') {
+      setArenaSelected(false);
       tools.selectHotspot('');
       const start = point;
       if (gameMode==='tracer' && onSpawn) {
@@ -930,15 +976,21 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
         drag.current = {kind:'spawn', start, original:{...draft.spawn}};
         return 'move';
       }
+      if (border) {
+        setArenaSelected(true);
+        setComponentMenu(null);
+        return 'crosshair';
+      }
       return 'grab';
     }
 
     const active = drag.current;
     if (!active) {
+      if (arenaEdge) return wallResizeCursor(arenaEdge);
       if (gameMode==='tracer' && onSpawn) return 'move';
       if (onRotate) return 'grab';
       if (goalEdge) return wallResizeCursor(goalEdge);
-      return edge ? wallResizeCursor(edge,selected?.rotation) : undefined;
+      return edge ? wallResizeCursor(edge,selected?.rotation) : border ? 'pointer' : undefined;
     }
     const {start, original} = active;
     const delta = {x: point.x - start.x, y: point.y - start.y};
@@ -1036,7 +1088,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
           event.metaKey || event.ctrlKey || event.altKey || editorRef.current?.closest('[hidden]')) return;
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],dialog')) return;
       if (event.key==='Escape') {
-        if (!groupKeys.length) return;
+        if (!groupKeys.length && !arenaSelected) return;
         selectObjects([]);
       } else if (groupObjects.length) {
         deleteSelection();
@@ -1071,6 +1123,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     drag.current = null;
     gesture.current = undefined;
     setRotationDrag(null);
+    setArenaResize(null);
     setSel(null);
     setGroupKeys([]);
     setGoalSelected(false);
@@ -1131,7 +1184,7 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     <div className="editor-main">
       <section className="map-panel">
         <CanvasView room={draft} colors={colors} displayMode={displayMode} selected={sel} allowNavigation
-          editorOverlay={{...tools.overlay,pastePreview,goalSelected,groupOutlines:groupObjects.map(objectOutline),selectionBox:marquee,rotationBounds,rotationDrag}}
+          editorOverlay={{...tools.overlay,pastePreview,goalSelected,arenaSelected,arenaResize,groupOutlines:groupObjects.map(objectOutline),selectionBox:marquee,rotationBounds,rotationDrag}}
           onPointer={mode==='visual' ? onPointer : undefined}
           onMapClick={mode==='visual' ? openComponentMenu : undefined}
           onSelectionBox={mode==='visual' ? onSelectionBox : undefined}/>
