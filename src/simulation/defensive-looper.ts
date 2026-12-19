@@ -16,10 +16,10 @@ type Course = {
   corner:number;
   gate:number;
   inset:number;
-  lastGateTravel:[number,number];
+  sealed:boolean;
   nextInset?:number;
 };
-export type LooperState = {course?:Course; retryAt:number};
+export type LooperState = {course?:Course; refuge?:Rect; retryAt:number};
 type Opponent = Pick<SimulationState,'head'|'body'|'direction'|'speed'>;
 type Forecast = (turns:PlannedTurn[])=>number;
 
@@ -50,15 +50,15 @@ function courseClear(bot:SimulationState,course:Course,inset:number) {
 }
 
 function findCourse(bot:SimulationState):Course|undefined {
-  // Fit a reference lane from the current pose so the opening is driven through normal turns.
+  // Start well inside one body length so the spawn-side trail is still there when we return.
   const {width,height} = bot.room.arena;
   const length = bot.bodyState.targetLength;
-  const halfPerimeter = length/2+12;
+  const halfPerimeter = Math.max(17,length*.34);
   const wide = width>=height;
   const availableWidth = width-2*arenaMargin, availableHeight = height-2*arenaMargin;
   const spanX = Math.min(availableWidth,Math.max(halfPerimeter*(wide ? .56 : .44),halfPerimeter-availableHeight));
   const spanY = Math.min(availableHeight,halfPerimeter-spanX);
-  if (length<22 || Math.min(spanX,spanY)<9 || 2*(spanX+spanY)<length*.88) return;
+  if (length<22 || Math.min(spanX,spanY)<9) return;
 
   const heading = bot.direction;
   const horizontal = vector[heading].x!==0;
@@ -72,14 +72,14 @@ function findCourse(bot:SimulationState):Course|undefined {
   const base = {x:0,y:0,width:spanX,height:spanY};
   const step = Math.min(3.6,Math.min(spanX,spanY)*.14);
   for (const clockwise of [true,false]) {
-    const course:Course = {box:base,step,clockwise,corner:0,gate:0,inset:0,lastGateTravel:[-Infinity,-Infinity]};
+    const course:Course = {box:base,step,clockwise,corner:0,gate:0,inset:0,sealed:false};
     const loop = corners(course,0);
     const edge = loop.findIndex((a,i)=>along(a,loop[wrap(i+1)],heading)>step*2 && a[across]===loop[wrap(i+1)][across]);
     if (edge<0) continue;
     const start = loop[edge], end = loop[wrap(edge+1)];
     const acrossOrigin = bot.head[across]-start[across];
     if (acrossOrigin<arenaMargin || acrossOrigin+minorSize>minorLimit-arenaMargin) continue;
-    for (const fraction of [.18,.35,.55,.72]) {
+    for (const fraction of [.62,.38,.18,.78]) {
       const desiredStart = bot.head[axis]-sign*along(start,end,heading)*fraction;
       const origin = Math.max(arenaMargin,Math.min(majorLimit-majorSize-arenaMargin,desiredStart-start[axis]));
       const onEdge = sign*(bot.head[axis]-origin-start[axis]);
@@ -102,7 +102,7 @@ function defendedLane(bot:SimulationState,course:Course,corner:Point,next:Direct
   for (let i=1;i<bot.body.length;i++) {
     const a = bot.body[i-1], b = bot.body[i];
     trailLength += Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
-    if (trailLength<bot.bodyState.targetLength*.38 || a[across]!==b[across]) continue;
+    if (trailLength<Math.min(18,bot.bodyState.visualLength*.5) || a[across]!==b[across]) continue;
     const gap = inward*(corner[across]-a[across]);
     if (gap<0 || gap>=laneWidth) continue;
     const ahead = corner[axis]+heading[axis]*.9;
@@ -111,6 +111,43 @@ function defendedLane(bot:SimulationState,course:Course,corner:Point,next:Direct
     if (inward*(inner-lane)>0) lane = inner;
   }
   return {...corner,[across]:lane};
+}
+
+function joinedTailLane(bot:SimulationState,course:Course) {
+  const axis = vector[bot.direction].x ? 'x' : 'y';
+  const across = axis==='x' ? 'y' : 'x';
+  const center = course.box[across]+(across==='x' ? course.box.width : course.box.height)/2;
+  let travelled = 0;
+  for (let i=bot.body.length-1;i>0 && travelled<8;i--) {
+    const from = bot.body[i], to = bot.body[i-1];
+    const length = Math.abs(to.x-from.x)+Math.abs(to.y-from.y);
+    if (from[across]===to[across] && along(from,to,bot.direction)>0) {
+      const distance = along(from,bot.head,bot.direction);
+      const gap = (bot.head[across]-from[across])*Math.sign(center-from[across]);
+      if (distance>=0 && distance<=Math.min(length,8-travelled) && gap>=.3 && gap<=laneWidth*2.5) return true;
+    }
+    travelled += length;
+  }
+  return false;
+}
+
+function returnLaneClear(bot:SimulationState,course:Course,loop:Point[],turn:Point,approach:number) {
+  let from = turn;
+  let travelled = approach;
+  // Check the next stepped corner so an outward bend cannot immediately cross the current body.
+  for (let leg=0;leg<3;leg++) {
+    const start = loop[wrap(course.corner+leg)];
+    const end = loop[wrap(course.corner+leg+1)];
+    const heading = directionBetween(start,end);
+    const distance = along(from,end,heading);
+    if (distance<=0) return false;
+    const to = {x:from.x+vector[heading].x*distance,y:from.y+vector[heading].y*distance};
+    if (bot.profile.collision.firstCollision({from,to},bot.room.arena,bot.room.obstacles,null,bot.body,
+      advance=>bot.profile.growth.tailTravelAfter(bot.bodyState,travelled+advance))) return false;
+    from = to;
+    travelled += distance;
+  }
+  return true;
 }
 
 function expansionClear(bot:SimulationState,opponents:Opponent[],corner:Point,nextCorner:Point) {
@@ -126,32 +163,41 @@ function expansionClear(bot:SimulationState,opponents:Opponent[],corner:Point,ne
 export function defensiveLooperTurn(bot:SimulationState,state:LooperState,opponents:Opponent[],fallback:Rect,
   nearest:Point|undefined,forecast:Forecast):Direction|undefined {
   const sinceTurn = bot.lastTurnAt===null ? Infinity : bot.time-bot.lastTurnAt;
-  const survive = () => passiveTargetTurn(bot.head,bot.direction,fallback,nearest,sinceTurn,forecast);
+  const survive = () => passiveTargetTurn(bot.head,bot.direction,state.refuge ?? fallback,nearest,sinceTurn,forecast);
   if (!state.course && bot.time>=state.retryAt) {
     state.course = findCourse(bot);
+    if (state.course) state.refuge = state.course.box;
     state.retryAt = bot.time+1.1;
   }
   const course = state.course;
   if (!course) return survive();
 
+  if (!course.sealed && bot.distanceTravelled>=24) course.sealed = joinedTailLane(bot,course);
   const nextCorner = wrap(course.corner+1);
-  const gate = course.corner===course.gate ? 0 : course.corner===wrap(course.gate+6) ? 1 : undefined;
-  if (gate!==undefined && course.nextInset===undefined) {
+  const offset = wrap(course.corner-course.gate);
+  const inwardGate = offset===0 || offset===6;
+  const outwardGate = offset%3===0;
+  if (outwardGate && course.nextInset===undefined) {
     const inner = course.inset+laneWidth;
     const inward = corners(course,inner);
     if (along(bot.head,inward[course.corner],bot.direction)<bot.speed*.2) {
-      const outer = Math.max(0,course.inset-laneWidth);
-      const expanded = corners(course,outer);
-      const distanceToGate = Math.max(0,along(bot.head,expanded[course.corner],bot.direction));
-      const expandTime = distanceToGate/bot.speed;
-      const next = directionBetween(expanded[course.corner],expanded[nextCorner]);
-      const previousVisit = course.lastGateTravel[gate];
-      const tailHasCleared = Number.isFinite(previousVisit) &&
-        bot.distanceTravelled+distanceToGate-previousVisit>bot.bodyState.targetLength+course.step+2;
-      const safeExpansion = course.inset>=laneWidth-EPSILON && tailHasCleared && expandTime<looperLookahead-.4 &&
-        expansionClear(bot,opponents,expanded[course.corner],expanded[nextCorner]) &&
-        forecast([{direction:next,after:expandTime}])>=looperLookahead-EPSILON;
-      course.nextInset = safeExpansion ? outer : courseClear(bot,course,inner) ? inner : course.inset;
+      const canExpandTo = (outer:number) => {
+        const expanded = corners(course,outer);
+        const distanceToGate = Math.max(0,along(bot.head,expanded[course.corner],bot.direction));
+        const expandTime = distanceToGate/bot.speed;
+        const next = directionBetween(expanded[course.corner],expanded[nextCorner]);
+        const heading = vector[bot.direction], outgoing = vector[next];
+        const turn = {x:bot.head.x+heading.x*distanceToGate,y:bot.head.y+heading.y*distanceToGate};
+        const leg = along(turn,expanded[nextCorner],next);
+        const exit = {x:turn.x+outgoing.x*leg,y:turn.y+outgoing.y*leg};
+        return expandTime<looperLookahead-.4 && leg>1 && expansionClear(bot,opponents,turn,exit) &&
+          returnLaneClear(bot,course,expanded,turn,distanceToGate) &&
+          forecast([{direction:next,after:expandTime}])>=looperLookahead-EPSILON;
+      };
+      // A narrow opening between old lanes can be usable even when the next full lane is blocked.
+      const outer = course.sealed ? [laneWidth,.45].map(gap=>Math.max(0,course.inset-gap))
+        .find(inset=>course.inset-inset>=.3 && canExpandTo(inset)) : undefined;
+      course.nextInset = outer ?? (inwardGate && courseClear(bot,course,inner) ? inner : course.inset);
     }
   }
 
@@ -159,7 +205,9 @@ export function defensiveLooperTurn(bot:SimulationState,state:LooperState,oppone
   const activeLoop = corners(course,inset);
   let target = activeLoop[course.corner];
   const next = directionBetween(target,activeLoop[nextCorner]);
-  if (inset>=course.inset) target = defendedLane(bot,course,target,next);
+  if (inset>=course.inset && along(target,activeLoop[nextCorner],next)>course.step*2) {
+    target = defendedLane(bot,course,target,next);
+  }
   const approach = along(bot.head,target,bot.direction);
   const after = Math.max(0,approach/bot.speed);
   const following = directionBetween(activeLoop[nextCorner],activeLoop[wrap(nextCorner+1)]);
@@ -174,7 +222,6 @@ export function defensiveLooperTurn(bot:SimulationState,state:LooperState,oppone
   }
   if (approach>EPSILON) return;
   if (inset!==course.inset) course.inset = inset;
-  if (gate!==undefined) course.lastGateTravel[gate] = bot.distanceTravelled;
   course.nextInset = undefined;
   course.corner = nextCorner;
   return next;
