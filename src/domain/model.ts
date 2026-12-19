@@ -5,7 +5,9 @@ import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type Point = { x: number; y: number };
 export type Rect = Point & { width: number; height: number };
-export type Obstacle = Rect & { id: string; boostable: boolean; kind?:'snake-segment'; rotation?:number };
+export type Obstacle = Rect & { id: string; boostable: boolean; kind?:'snake-segment'; rotation?:number;
+  color?:string; borderColor?:string; tracerColor?:string };
+export type PlayerLayer = 'above'|'below';
 export const gameModes = ['freestyle','navigation','tracer','survival'] as const;
 export const maxTraceVertices = 500;
 export const maxHotspots = 100;
@@ -26,7 +28,7 @@ export function timingBounds(timing:HotspotTiming):TimingBounds {
   return typeof timing==='number' ? {min:timing,max:timing} : timing;
 }
 export type PassiveTarget = {loop:Rect; startingScore:number};
-export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; passiveTargets?:PassiveTarget[] };
+export type RoomDefinition = { schemaVersion: 1; name: string; countdown?: number; startingScore?: number; latencyMs?: number; speedMultiplier?: number; playerLayer?:PlayerLayer; arena: { width: number; height: number }; spawn: Point & { direction: Direction }; obstacles: Obstacle[]; goal: Rect | null; food?: Point[]; mode?:GameMode; trace?:Point[]; traceDifficulty?:TraceDifficulty; hotspots?:Hotspot[]; passiveTargets?:PassiveTarget[] };
 export type PersonalBest =
   | {mode:'survival'; seconds:number}
   | {mode:'tracer'; accuracy:number; scoringVersion?:number}
@@ -90,6 +92,7 @@ export function hotspotBounds(spot:Pick<Hotspot,'x'|'y'|'radius'>, progress = 1)
 }
 export function contains(r: Rect,p: Point): boolean { return p.x >= r.x && p.x <= r.x+r.width && p.y >= r.y && p.y <= r.y+r.height; }
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+export const isHexColor = (value:unknown):value is string => typeof value==='string' && /^#[\da-f]{6}$/i.test(value);
 function validateTiming(value:unknown, label:string, minimum:number):HotspotTiming {
   const bounds = typeof value==='number' ? timingBounds(value) : value as Partial<TimingBounds>|null;
   if (!bounds || !finite(bounds.min) || !finite(bounds.max) || bounds.min<minimum || bounds.max<bounds.min) {
@@ -131,6 +134,10 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
   const startingScore = validateStartingScore(v.startingScore);
   const latencyMs = validateLatency(v.latencyMs);
   const speedMultiplier = validateSpeedMultiplier(v.speedMultiplier);
+  const {playerLayer} = v;
+  if (playerLayer!==undefined && playerLayer!=='above' && playerLayer!=='below') {
+    throw new Error('Player layer must be above or below.');
+  }
   if (!v.arena || !finite(v.arena.width) || !finite(v.arena.height) || v.arena.width <= 0 || v.arena.height <= 0 || v.arena.width > 1000 || v.arena.height > 1000) throw new Error('Arena dimensions must be between 0 and 1000');
   if (v.mode !== undefined && !gameModes.includes(v.mode)) throw new Error('Unknown gamemode');
   const mode = modeFor(v);
@@ -167,7 +174,7 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
   const obstacles = (v.obstacles as Obstacle[]).map((obstacle,index):Obstacle=>{
     const label = `Obstacle ${index+1}`;
     rect(obstacle,label);
-    const {id,x,y,width,height,boostable,kind,rotation} = obstacle;
+    const {id,x,y,width,height,boostable,kind,rotation,color,borderColor,tracerColor} = obstacle;
     if (typeof id !== 'string' || !id || ids.has(id)) throw new Error(`${label}: id must be unique`);
     if (typeof boostable !== 'boolean') throw new Error(`${label}: boostable must be boolean`);
     if (kind!==undefined && kind!=='snake-segment') throw new Error(`${label}: unknown obstacle type`);
@@ -177,7 +184,11 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
     }
     const angle = rotation===undefined ? 0 : ((rotation%360)+360)%360;
     if (!allowLegacyRotation && angle%90!==0) throw new Error(`${label}: use a cardinal rotation (0°, 90°, 180°, or 270°).`);
-    const result = {id,x,y,width,height,boostable,...(kind && {kind}),...(angle && {rotation:angle})};
+    if ([color,borderColor,tracerColor].some(value=>value!==undefined && !isHexColor(value))) {
+      throw new Error(`${label}: colors must be six-digit hex values.`);
+    }
+    const result = {id,x,y,width,height,boostable,...(kind && {kind}),...(angle && {rotation:angle}),
+      ...(color && {color}),...(!kind && borderColor && {borderColor}),...(kind && tracerColor && {tracerColor})};
     const bounds = obstacleBounds(result);
     if (![bounds.x,bounds.y,bounds.width,bounds.height].every(finite) ||
       bounds.x < -obstacleEpsilon || bounds.y < -obstacleEpsilon ||
@@ -253,6 +264,7 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
     startingScore,
     latencyMs,
     speedMultiplier,
+    ...(playerLayer!==undefined && {playerLayer}),
     arena: {width:v.arena.width,height:v.arena.height},
     spawn: {x:spawn.x,y:spawn.y,direction:spawn.direction},
     obstacles,

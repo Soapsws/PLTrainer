@@ -1,4 +1,5 @@
-import { contains, hotspotBounds, insideArena, maxHotspots, modeFor, timingBounds, type Hotspot, type Obstacle, type Point, type Rect, type RoomDefinition } from '../domain/model.ts';
+import { contains, hotspotBounds, insideArena, isHexColor, maxHotspots, modeFor, timingBounds, type Hotspot, type Obstacle, type Point, type Rect, type RoomDefinition } from '../domain/model.ts';
+import { obstacleColor } from '../rendering/colors.ts';
 import { cardinalRotation, fitObstacle, obstacleBounds, obstacleContains, obstacleCorners, obstacleEpsilon, rectCenter, rotateAround } from '../domain/obstacles.ts';
 import { minSnakeThickness, maxSnakeThickness } from '../physics/snake-size.ts';
 import { segmentRectFraction } from '../physics/geometry.ts';
@@ -118,11 +119,15 @@ export function placeObjects(room:RoomDefinition,objects:MapObject[],point:Point
 }
 
 const wallFields = ['width','height','boostable'] as const;
+export const objectColorFields = ['color','borderColor','tracerColor'] as const;
+export type ObjectColorField = typeof objectColorFields[number];
+export const isObjectColorField = (key:ObjectField):key is ObjectColorField => objectColorFields.some(field=>field===key);
 const hotspotFields = ['radius','startMin','startMax','warningMin','warningMax','activeMin','activeMax','repeat','repeatMin','repeatMax'] as const;
-export type ObjectField = typeof wallFields[number] | typeof hotspotFields[number];
+export type ObjectField = typeof wallFields[number] | typeof hotspotFields[number] | ObjectColorField;
+export type ObjectFieldValue = number|boolean|string;
 
 export function objectFields(object:MapObject):readonly ObjectField[] {
-  if (object.kind==='wall') return wallFields;
+  if (object.kind==='wall') return [...wallFields,'color',object.value.kind==='snake-segment' ? 'tracerColor' : 'borderColor'];
   if (object.kind==='goal') return ['width','height'];
   return object.value.repeat===undefined ? hotspotFields.slice(0,-2) : hotspotFields;
 }
@@ -140,7 +145,8 @@ function timingField(key:ObjectField) {
   return [key.slice(0,-3) as 'start'|'warning'|'active'|'repeat',key.endsWith('Min') ? 'min' : 'max'] as const;
 }
 
-export function objectFieldValue(object:MapObject,key:ObjectField):number|boolean {
+export function objectFieldValue(object:MapObject,key:ObjectField):ObjectFieldValue {
+  if (object.kind==='wall' && isObjectColorField(key)) return obstacleColor(object.value,key);
   if (object.kind==='hotspot') {
     if (key==='radius') return object.value.radius;
     if (key==='repeat') return object.value.repeat!==undefined;
@@ -152,7 +158,11 @@ export function objectFieldValue(object:MapObject,key:ObjectField):number|boolea
   return 0;
 }
 
-export function editObjectField(object:MapObject,key:ObjectField,value:number|boolean,arena:RoomDefinition['arena']):MapObject|null {
+export function editObjectField(object:MapObject,key:ObjectField,value:ObjectFieldValue,arena:RoomDefinition['arena']):MapObject|null {
+  if (!objectFields(object).includes(key)) return null;
+  if (object.kind==='wall' && isObjectColorField(key)) {
+    return isHexColor(value) ? {...object,value:{...object.value,[key]:value}} : null;
+  }
   if (object.kind==='wall' && key==='boostable') return {...object,value:{...object.value,boostable:Boolean(value)}};
   if (object.kind==='hotspot' && key==='repeat') {
     const spot = {...object.value};

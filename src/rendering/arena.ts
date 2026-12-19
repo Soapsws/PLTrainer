@@ -1,7 +1,7 @@
 import { arenaDotPitchWorldUnits as dotSpacing } from '../physics/world-units.ts';
 import type { Obstacle, Rect, RoomDefinition } from '../domain/model.ts';
 import { obstacleBounds, rectCenter, snakeSegmentLine } from '../domain/obstacles.ts';
-import type { Colors } from './colors.ts';
+import { defaultColors, obstacleColor } from './colors.ts';
 import type { Transform } from './canvas.ts';
 
 export const arenaBackdrop = '#062a32';
@@ -50,10 +50,11 @@ function paintEdge(ctx:CanvasRenderingContext2D, box:Rect, color:string, pixel:n
   ctx.lineJoin = 'round';
   if (pixel <= 1/7) {
     // Canvas shadow blur uses device pixels independently of the transform.
-    ctx.shadowColor = '#176dff';
+    const customColor = color!==defaultColors.wallBorder;
+    ctx.shadowColor = customColor ? color : '#176dff';
     const transform = ctx.getTransform();
     ctx.shadowBlur = blur*pixel*Math.hypot(transform.a,transform.b);
-    ctx.strokeStyle = dashed ? '#306ecc6b' : '#478dffcc';
+    ctx.strokeStyle = customColor ? color+(dashed ? '6b' : 'cc') : dashed ? '#306ecc6b' : '#478dffcc';
     ctx.lineWidth = core+pixel;
     ctx.strokeRect(x,y,width,height);
     ctx.shadowBlur = 0;
@@ -105,7 +106,7 @@ export function paintArena(ctx:CanvasRenderingContext2D, arena:RoomDefinition['a
   paintEdge(ctx,{x:0,y:0,width,height},border,pixel,surfaceEdgeWidth('boundary',pixel,editor),editor ? 8 : 15);
 }
 
-export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Colors, t:Transform,
+export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, t:Transform,
   pixel:number, editor:boolean, selected:boolean, displayMode:'snake'|'both'|'xray') {
   const {x,y,width,height} = obstacleBounds(wall);
   const margin = 24*pixel;
@@ -119,12 +120,12 @@ export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Co
     ctx.lineTo(to.x,to.y);
     ctx.lineCap = 'butt';
     if (displayMode!=='xray') {
-      ctx.strokeStyle = colors.body;
+      ctx.strokeStyle = obstacleColor(wall,'color');
       ctx.lineWidth = wall.height;
       ctx.stroke();
     }
     if (displayMode!=='snake') {
-      ctx.strokeStyle = colors.tracer;
+      ctx.strokeStyle = obstacleColor(wall,'tracerColor');
       ctx.lineWidth = 1/t.scale;
       ctx.stroke();
     }
@@ -169,8 +170,8 @@ export function paintWall(ctx:CanvasRenderingContext2D, wall:Obstacle, colors:Co
     ctx.rotate(wall.rotation*Math.PI/180);
     ctx.translate(-center.x,-center.y);
   }
-  ctx.fillStyle = colors.wall;
+  ctx.fillStyle = obstacleColor(wall,'color');
   ctx.fillRect(wall.x,wall.y,wall.width,wall.height);
-  paintEdge(ctx,wall,colors.wallBorder,pixel,surfaceEdgeWidth('obstacle',pixel,editor,selected),editor ? 8 : 11,!wall.boostable);
+  paintEdge(ctx,wall,obstacleColor(wall,'borderColor'),pixel,surfaceEdgeWidth('obstacle',pixel,editor,selected),editor ? 8 : 11,!wall.boostable);
   ctx.restore();
 }

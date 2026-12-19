@@ -11,8 +11,8 @@ import { fitObstacle, obstacleContains, rotateAround } from './domain/obstacles.
 import { minSnakeThickness, maxSnakeThickness } from './physics/snake-size.ts';
 import { defaultColors, loadColors, type Colors } from './rendering/colors.ts';
 import {useModeTools} from './editor/mode-tools.tsx';
-import { SelectionInspector } from './editor/SelectionInspector.tsx';
-import { editObjectField,mapObjects,objectKey,objectOutline,objectsClearSpawn,objectsInBox,placeObjects,removeObjects,rotateObjects,selectionBounds,selectionRect,snappedRotation,translateObjects,updateObjects,type MapObject,type ObjectField } from './editor/object-selection.ts';
+import { ObjectColors, SelectionInspector } from './editor/SelectionInspector.tsx';
+import { editObjectField,isObjectColorField,mapObjects,objectKey,objectOutline,objectsClearSpawn,objectsInBox,placeObjects,removeObjects,rotateObjects,selectionBounds,selectionRect,snappedRotation,translateObjects,updateObjects,type MapObject,type ObjectField,type ObjectFieldValue } from './editor/object-selection.ts';
 import {recordDraft,startHistory,undoDraft} from './editor/history.ts';
 import {moveTraceStart,pointInArena} from './editor/trace-path.ts';
 import {hotspotAt,hotspotPasteAt,isEmptyPastePoint,wallPasteAt,type HotspotCopy,type WallCopy} from './editor/map-clipboard.ts';
@@ -377,13 +377,9 @@ function Appearance({room,colors,onChange,onClose}:{
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(()=>{ref.current?.showModal()},[]);
   const mode = modeFor(room);
-  const fields: [keyof Colors,string][] = [['body','Line body']];
-  if (mode==='tracer' || room.obstacles.some(wall=>wall.kind==='snake-segment')) {
-    fields.push(['tracer','X-Ray line'],['tracerHead','X-Ray head']);
-  }
-  const hasWalls = room.obstacles.some(wall=>!wall.kind);
-  if (hasWalls) fields.push(['wall','Wall']);
-  fields.push(['wallBorder',hasWalls ? 'Wall border' : 'Arena border']);
+  const fields: [keyof Colors,string][] = [
+    ['body','Line body'],['tracer','X-Ray line'],['tracerHead','X-Ray head'],['wallBorder','Arena border'],
+  ];
   if ((mode==='navigation' && room.goal) || (mode==='tracer' && (room.trace?.length ?? 0)>=2)) {
     fields.push(['endpoint','Endpoint']);
   }
@@ -411,7 +407,7 @@ function Appearance({room,colors,onChange,onClose}:{
   </dialog>;
 }
 
-type PlayerSettings = Pick<RoomDefinition,'startingScore'|'latencyMs'|'speedMultiplier'|'countdown'>;
+type PlayerSettings = Pick<RoomDefinition,'startingScore'|'latencyMs'|'speedMultiplier'|'countdown'|'playerLayer'>;
 
 function PlayerSettingsFields({value,onChange}:{
   value:PlayerSettings;
@@ -434,6 +430,14 @@ function PlayerSettingsFields({value,onChange}:{
       <input type="number" min="0" step="any" value={value.countdown ?? 0}
         onChange={event=>onChange({countdown:Number(event.currentTarget.value)})}/>
     </label>
+    <label>Player layer
+      <select value={value.playerLayer ?? 'above'} onChange={event=>onChange({
+        playerLayer:event.currentTarget.value==='below' ? 'below' : 'above',
+      })}>
+        <option value="above">Above obstacles</option>
+        <option value="below">Below obstacles</option>
+      </select>
+    </label>
   </>;
 }
 
@@ -447,6 +451,7 @@ function PlayerSettingsDialog({definition,hasPersonalBest,onClose,onSave}:{
   const [settings,setSettings] = useState<PlayerSettings>({
     startingScore:definition.startingScore ?? 0,latencyMs:definition.latencyMs ?? 0,
     speedMultiplier:definition.speedMultiplier ?? 1,countdown:definition.countdown ?? 0,
+    playerLayer:definition.playerLayer,
   });
   const [error,setError] = useState('');
   useEffect(()=>{dialog.current?.showModal()},[]);
@@ -461,6 +466,7 @@ function PlayerSettingsDialog({definition,hasPersonalBest,onClose,onSave}:{
           latencyMs:validateLatency(settings.latencyMs),
           speedMultiplier:validateSpeedMultiplier(settings.speedMultiplier),
           countdown:validateCountdown(settings.countdown),
+          playerLayer:settings.playerLayer,
         });
       }
       catch (error) { setError((error as Error).message); }
@@ -700,8 +706,8 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     if (wall) {
       setSel(wall.id);
       tools.selectHotspot('');
-      const {width,height,boostable,rotation,kind} = wall;
-      setComponentMenu({kind:'copy',item:{kind:'wall',data:{width,height,boostable,rotation,kind}},client});
+      const {id:_,x:__,y:___,...data} = wall;
+      setComponentMenu({kind:'copy',item:{kind:'wall',data},client});
     } else if (canPaste && isEmptyPastePoint(draft,point,worldPerPixel)) {
       setSel(null);
       tools.selectHotspot('');
@@ -1013,9 +1019,9 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
     setError('');
     return true;
   };
-  const editSelection = (key:ObjectField,value:number|boolean) => {
+  const editSelection = (key:ObjectField,value:ObjectFieldValue) => {
     const updated = groupObjects.map(object=>editObjectField(object,key,value,draft.arena)).filter(object=>object!==null);
-    if (updated.length!==groupObjects.length || !objectsClearSpawn(draft,updated)) {
+    if (updated.length!==groupObjects.length || (!isObjectColorField(key) && !objectsClearSpawn(draft,updated))) {
       setError('That value would put an object outside the arena or over the spawn point.');
       return false;
     }
@@ -1215,6 +1221,11 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             }}/>
             <label className="check"><input type="checkbox" checked={selected.boostable} onChange={e=>change(r=>{r.obstacles.find(o=>o.id===sel)!.boostable=e.target.checked})}/>
               {selectedIsSegment ? 'Boostable centerline' : 'Boostable edges'}</label>
+            <ObjectColors objects={[{kind:'wall',value:selected}]}
+              onChange={(key,value)=>change(room=>{
+                const wall = room.obstacles.find(obstacle=>obstacle.id===selected.id);
+                if (wall) wall[key] = value;
+              })}/>
             <button type="button" aria-keyshortcuts="Backspace" onClick={deleteWall}>
               Delete {selectedIsSegment ? 'snake segment' : 'wall'} <em>(Backspace)</em>
             </button>
@@ -1641,9 +1652,20 @@ const saveDefinition = (map:StoredRoom, definition:RoomDefinition) => {
   const saved = {...map,definition,local:{...map.local,personalBest}};
   if (!update(saved)) return false;
   const returningToRun = screen==='game' || (screen==='editor' && returnScreen==='game');
-  if (returningToRun && run && map.id===chosen?.id && run.mode===modeFor(definition) &&
-      run.room.startingScore!==definition.startingScore) {
-    start(saved);
+  if (returningToRun && run && map.id===chosen?.id && run.mode===modeFor(definition)) {
+    if (run.room.startingScore!==definition.startingScore) start(saved);
+    else {
+      run.room.playerLayer = definition.playerLayer;
+      const styles = new Map(definition.obstacles.map(obstacle=>[obstacle.id,obstacle]));
+      for (const obstacle of run.room.obstacles) {
+        const style = styles.get(obstacle.id);
+        if (style && style.kind===obstacle.kind) {
+          const {color,borderColor,tracerColor} = style;
+          Object.assign(obstacle,{color,borderColor,tracerColor});
+        }
+      }
+      paintRunRef.current?.();
+    }
   }
   return true;
 };

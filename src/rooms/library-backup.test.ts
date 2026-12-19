@@ -26,7 +26,8 @@ test('library backup restores every record type, settings, stars and effective c
     sampleMap({mode:'tracer',accuracy:98.75}),
     sampleMap({mode:'survival',seconds:21.5}),
   ];
-  const palette = {...defaultColors, wallBorder:'#aa44ff'};
+  const {wall:_,...mapColors} = {...defaultColors,wallBorder:'#aa44ff'};
+  const palette = {...defaultColors,...mapColors};
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const device = new Map<string,string>();
   Object.defineProperty(globalThis, 'localStorage', {
@@ -40,7 +41,7 @@ test('library backup restores every record type, settings, stars and effective c
     saveLibrary(mergeLibraries(loadLibrary(),restored));
     assert.deepEqual(loadLibrary().rooms, maps.map(map => ({
       ...map,
-      local:{...map.local,colors:{...palette,...map.local.colors}},
+      local:{...map.local,colors:{...mapColors,...map.local.colors}},
     })));
   } finally {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
@@ -59,7 +60,7 @@ test('conflicting IDs retain both copies with their own records and colors', () 
 
 test('invalid backups reject the whole file and map JSON stays separate', () => {
   const valid = sampleMap({mode:'tracer',accuracy:99});
-  const invalid = {...sampleMap({mode:'survival',seconds:22}),local:{lastDeath:null,colors:{wall:'bad'}}};
+  const invalid = {...sampleMap({mode:'survival',seconds:22}),local:{lastDeath:null,colors:{wallBorder:'bad'}}};
   assert.throws(()=>readLibraryBackup(exportLibrary({rooms:[valid,invalid],folders:[]},defaultColors)), /Map 2: Invalid map colors/);
   assert.throws(()=>readLibraryBackup(exportLibrary({rooms:[valid,valid],folders:[]},defaultColors)), /Duplicate map ID/);
   assert.throws(()=>readLibraryBackup(JSON.stringify(valid.definition)), /library backup/);
@@ -108,4 +109,21 @@ test('nested backups reject missing parents and cycles', () => {
   const b = {id:'b',name:'B',parentId:'a'};
   assert.throws(()=>readLibraryBackup(exportLibrary({rooms:[],folders:[a]},defaultColors)), /Unknown parent folder/);
   assert.throws(()=>readLibraryBackup(exportLibrary({rooms:[],folders:[a,b]},defaultColors)), /Circular folder nesting/);
+});
+
+test('legacy wall colors migrate to objects while current backups preserve object styles and player layer', () => {
+  const map = sampleMap({mode:'tracer',accuracy:99});
+  map.definition.playerLayer = 'below';
+  map.definition.obstacles[1] = {...map.definition.obstacles[1],kind:'snake-segment',height:.16,tracerColor:'#765432'};
+  const backup = JSON.parse(exportLibrary({rooms:[map],folders:[]},defaultColors));
+  backup.version = 3;
+  backup.maps[0].local.colors.wall = '#112233';
+  backup.maps[0].local.colors.wallBorder = '#abcdef';
+  const library = readLibraryBackup(JSON.stringify(backup));
+  const [restored] = library.rooms;
+  assert.deepEqual(restored.definition.obstacles,[{...map.definition.obstacles[0],color:'#112233',borderColor:'#abcdef'},
+    map.definition.obstacles[1]]);
+  assert.equal(restored.definition.playerLayer,'below');
+  assert.equal(restored.local.colors?.wall,undefined);
+  assert.deepEqual(readLibraryBackup(exportLibrary(library,defaultColors)).rooms[0].definition,restored.definition);
 });

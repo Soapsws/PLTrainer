@@ -43,7 +43,9 @@ export function sameCourse(a: RoomDefinition, b: RoomDefinition) {
     const mode = modeFor(room);
     const {arena,spawn,obstacles,goal,food,trace,hotspots,passiveTargets} = room;
     return {
-      mode,arena,spawn:mode==='tracer' ? undefined : spawn,obstacles,goal,food:food ?? [],trace:trace ?? [],
+      mode,arena,spawn:mode==='tracer' ? undefined : spawn,
+      obstacles:obstacles.map(({color:_,borderColor:__,tracerColor:___,...obstacle})=>obstacle),
+      goal,food:food ?? [],trace:trace ?? [],
       startingScore:room.startingScore ?? 0,
       latencyMs:room.latencyMs ?? 0,
       speedMultiplier:room.speedMultiplier ?? 1,

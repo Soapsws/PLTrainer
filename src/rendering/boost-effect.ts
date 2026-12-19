@@ -3,6 +3,7 @@ import { obstacleLocal, type RotatedRect } from '../domain/obstacles.ts';
 import { segmentRectFraction } from '../physics/geometry.ts';
 import type { SimulationState } from '../simulation/engine.ts';
 import { surfaceEdgeWidth } from './arena.ts';
+import { obstacleColor } from './colors.ts';
 
 type BoostEffectThresholds = { dualFlare:number; surfaceFlare:number };
 export const boostEffectThresholds:Readonly<BoostEffectThresholds> = {
@@ -133,7 +134,8 @@ export function paintBoostEffect(ctx:CanvasRenderingContext2D, run:SimulationSta
   },point,axis) : {x:point.x-axis.x*border,y:point.y-axis.y*border};
   const player = {x:head.x+axis.x*playerWidth/2,y:head.y+axis.y*playerWidth/2};
   const span = (contact.x-player.x)*axis.x+(contact.y-player.y)*axis.y;
-  const palette = boostEffectPalette(kind==='snake' ? opponent?.color ?? snakeColor : segment ? snakeColor : surfaceColor);
+  const palette = boostEffectPalette(kind==='snake' ? opponent?.color ?? snakeColor
+    : obstacle ? obstacleColor(obstacle,segment ? 'color' : 'borderColor') : surfaceColor);
   const {surface,player:playerStyle,minimumFlareWidthPixels} = boostEffectStyle;
   const minimumWidth = minimumFlareWidthPixels*pixel;
   const flareSpan = span>0 ? span : 4*pixel;

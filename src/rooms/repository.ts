@@ -2,10 +2,10 @@ import { modeFor, newRoom, readSavedRoomDefinition, validateRoom, type StoredRoo
 
 import { readFolders, readInstalledPrebuiltMaps, type MapLibrary } from './folders.ts';
 import { readPersonalBest } from './personal-best.ts';
-import { readColorOverrides } from '../rendering/colors.ts';
+import { loadColors, migrateWallColors, readColorOverrides } from '../rendering/colors.ts';
 
 const KEY = 'vector-movement-rooms-v1';
-const libraryVersion = 4;
+const libraryVersion = 5;
 
 function legacyStartingScore(config?: { startingScore?: number; startingLength?: number }) {
   if (config?.startingScore !== undefined) return config.startingScore;
@@ -22,10 +22,11 @@ export function loadLibrary(): MapLibrary {
     const saved = JSON.parse(raw);
     const legacy = Array.isArray(saved);
     const version = saved?.version;
-    const list = legacy ? saved : [2,3,libraryVersion].includes(version) ? saved.rooms : null;
+    const list = legacy ? saved : [2,3,4,libraryVersion].includes(version) ? saved.rooms : null;
     if (!Array.isArray(list)) throw new Error();
     const folders = readFolders(saved.folders);
     const folderIds = new Set(folders.map(folder=>folder.id));
+    const legacyColors = version!==libraryVersion ? loadColors() : undefined;
     const rooms:StoredRoom[] = list.map(room => {
       const startingScore = room.definition?.startingScore === undefined
         ? legacyStartingScore(room.local.config)
@@ -34,9 +35,11 @@ export function loadLibrary(): MapLibrary {
       const definition = readSavedRoomDefinition({...room.definition,startingScore,latencyMs});
       const mode = modeFor(definition);
       const colors = readColorOverrides(room.local.colors);
+      if (legacyColors) migrateWallColors(definition,{...legacyColors,...colors});
+      delete colors.wall;
       // Older Tracer scores used a different matcher. Older records from the removed
       // physics profile also cannot be used for the current rules.
-      const previousBest = version === libraryVersion ? room.local.personalBest
+      const previousBest = version >= 4 ? room.local.personalBest
         : mode !== 'tracer' ? room.local.personalBests?.['calibrated-rubbing-v1'] : undefined;
       const personalBest = readPersonalBest(previousBest,mode);
       return {

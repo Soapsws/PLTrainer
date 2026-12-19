@@ -68,7 +68,18 @@ export function world(t:Transform,p:Point):Point{return{x:t.ox+p.x*t.scale,y:t.o
 export function inverse(t:Transform,p:Point):Point{return{x:(p.x-t.ox)/t.scale,y:(p.y-t.oy)/t.scale};}
 export function paint(ctx:CanvasRenderingContext2D,room:RoomDefinition,t:Transform,run?:SimulationState|null,selected?:string|null,handlePixelSize?:number,appearance?:{colors:Colors;displayMode:SnakeDisplayMode;devicePixelRatio:number;editor?:EditorOverlay}){
 const colors = appearance?.colors ?? defaultColors;
-const modePixel = (appearance?.devicePixelRatio ?? 1) / t.scale;
+const dpr = appearance?.devicePixelRatio ?? 1;
+const displayMode = appearance?.displayMode ?? 'snake';
+const modePixel = dpr / t.scale;
+const targets = run?.passiveTargets?.map(({snake},index)=>({snake,color:targetColors[index%targetColors.length],
+  width:snake.profile.growth.thicknessForLength(snake.bodyState.targetLength)})) ?? [];
+const playerWidth = run?.profile.growth.thicknessForLength(run.bodyState.targetLength) ?? 0;
+const sourceStyle = (snake:SimulationState) => snake.activeBoost?.kind!=='snake' ? undefined
+  : snake.activeBoost.id===run?.snakeId ? {width:playerWidth,color:colors.body}
+  : targets.find(target=>target.snake.snakeId===snake.activeBoost?.id);
+const playerBelow = room.playerLayer==='below';
+const paintPlayer = (snake:SimulationState) => paintSnake(ctx,snake,t,playerWidth,displayMode,dpr,
+  colors.wallBorder,colors.body,colors.tracer,colors.tracerHead,sourceStyle(snake));
 ctx.fillStyle = arenaBackdrop;
 ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
 ctx.save();
@@ -77,7 +88,8 @@ ctx.scale(t.scale,t.scale);
 const editor = Boolean(handlePixelSize);
 paintArena(ctx,room.arena,t,modePixel,editor,colors.wallBorder);
 if (modeFor(room)==='navigation' && room.goal) paintGoal(ctx,room.goal,modePixel,colors.endpoint);
-for (const wall of room.obstacles) paintWall(ctx,wall,colors,t,modePixel,editor,wall.id===selected,appearance?.displayMode ?? 'snake');
+if (run && playerBelow) paintPlayer(run);
+for (const wall of room.obstacles) paintWall(ctx,wall,t,modePixel,editor,wall.id===selected,displayMode);
 const pastePreview = appearance?.editor?.pastePreview;
 if (editor && pastePreview) {
   const [first,...corners] = obstacleCorners(pastePreview);
@@ -168,19 +180,10 @@ if (!run) for (const [index,{loop:{x,y}}] of (room.passiveTargets ?? []).entries
   ctx.fill();
 }
 if (run) {
-  const targets = run.passiveTargets?.map(({snake},index)=>({snake,color:targetColors[index%targetColors.length],
-    width:snake.profile.growth.thicknessForLength(snake.bodyState.targetLength)})) ?? [];
-  const width = run.profile.growth.thicknessForLength(run.bodyState.targetLength);
-  const displayMode = appearance?.displayMode ?? 'snake';
-  const dpr = appearance?.devicePixelRatio ?? 1;
-  const sourceStyle = (snake:SimulationState) => snake.activeBoost?.kind!=='snake' ? undefined
-    : snake.activeBoost.id===run.snakeId ? {width,color:colors.body}
-    : targets.find(target=>target.snake.snakeId===snake.activeBoost?.id);
   for (const {snake,color,width} of targets) {
     if (!snake.result) paintSnake(ctx,snake,t,width,displayMode,dpr,colors.wallBorder,color,color,'#fff0e2',sourceStyle(snake));
   }
-  paintSnake(ctx,run,t,width,displayMode,dpr,colors.wallBorder,colors.body,colors.tracer,colors.tracerHead,
-    sourceStyle(run));
+  if (!playerBelow) paintPlayer(run);
 
   paintFoodPull(ctx,run);
   if (traceReview) paintMode(ctx,room,run,modePixel,colors,appearance?.editor);

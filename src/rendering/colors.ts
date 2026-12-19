@@ -1,3 +1,5 @@
+import { isHexColor, type Obstacle, type RoomDefinition } from '../domain/model.ts';
+
 export const defaultColors = {
   body: '#65f4d5',
   tracer: '#ff3030',
@@ -12,6 +14,25 @@ export const defaultColors = {
 };
 
 export type Colors = typeof defaultColors;
+export const defaultSegmentColors = {color:'#ff9b72',tracerColor:'#fff0e2'};
+
+export function obstacleColor(wall:Obstacle,key:'color'|'borderColor'|'tracerColor'):string {
+  if (key==='borderColor') return wall.borderColor ?? defaultColors.wallBorder;
+  if (key==='tracerColor') return wall.tracerColor ?? defaultSegmentColors.tracerColor;
+  return wall.color ?? (wall.kind==='snake-segment' ? defaultSegmentColors.color : defaultColors.wall);
+}
+
+export function migrateWallColors(definition:RoomDefinition,colors:Partial<Colors>) {
+  const {wall,wallBorder} = colors;
+  const fill = wall && wall!==defaultColors.wall ? wall : undefined;
+  const border = wallBorder && wallBorder!==defaultColors.wallBorder ? wallBorder : undefined;
+  if (!fill && !border) return;
+  definition.obstacles = definition.obstacles.map(obstacle=>obstacle.kind==='snake-segment' ? obstacle : {
+    ...obstacle,
+    ...(fill && obstacle.color===undefined && {color:fill}),
+    ...(border && obstacle.borderColor===undefined && {borderColor:border}),
+  });
+}
 
 const storageKey = 'vector-movement-colors-v1';
 
@@ -20,7 +41,7 @@ export function readColorOverrides(saved:unknown):Partial<Colors> {
   if (!saved || typeof saved !== 'object') return overrides;
   for (const key of Object.keys(defaultColors) as (keyof Colors)[]) {
     const value = (saved as Record<string,unknown>)[key];
-    if (typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)) overrides[key] = value;
+    if (isHexColor(value)) overrides[key] = value;
   }
   return overrides;
 }

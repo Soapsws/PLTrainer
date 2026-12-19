@@ -115,7 +115,7 @@ test('legacy libraries drop old profile choices and retain only comparable recor
     assert.ok(loaded.every(map=>map.definition.latencyMs===20 && !('config' in map.local)));
     saveLibrary({rooms:loaded,folders:[]});
     assert.deepEqual(loadLibrary().rooms,loaded);
-    assert.equal(JSON.parse(saved).version,4);
+    assert.equal(JSON.parse(saved).version,5);
 
     const explicitScore = {...rooms[0],definition:{...rooms[0].definition,startingScore:0,latencyMs:0}};
     saved = JSON.stringify({version:4,rooms:[explicitScore]});

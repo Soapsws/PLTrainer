@@ -1,16 +1,17 @@
 import { modeFor, readSavedRoomDefinition, type Point, type StoredRoom } from '../domain/model.ts';
-import { readColorOverrides, type Colors } from '../rendering/colors.ts';
+import { migrateWallColors, readColorOverrides, type Colors } from '../rendering/colors.ts';
 import { groupFolders, readFolders, readInstalledPrebuiltMaps, type MapFolder, type MapLibrary } from './folders.ts';
 import { readPersonalBest } from './personal-best.ts';
 
 const format = 'pltrainer-library';
-const version = 3;
+const version = 4;
 
 export function exportLibrary({rooms,folders,installedPrebuiltMaps}: MapLibrary, baseColors: Colors): string {
-  const maps = rooms.map(map => ({
-    ...map,
-    local: {...map.local, colors: {...baseColors, ...map.local.colors}},
-  }));
+  const maps = rooms.map(map => {
+    const colors = {...baseColors,...map.local.colors};
+    const {wall:_,...mapColors} = colors;
+    return {...map,local:{...map.local,colors:mapColors}};
+  });
   return JSON.stringify({format, version, maps, folders, installedPrebuiltMaps}, null, 2) + '\n';
 }
 
@@ -62,7 +63,8 @@ export function readLibraryBackup(text: string): MapLibrary {
     throw new Error('The backup file is not valid JSON.');
   }
   if (!backup || typeof backup !== 'object' || !('format' in backup) ||
-      backup.format !== format || !('version' in backup) || (backup.version !== 1 && backup.version !== 2 && backup.version !== version) ||
+      backup.format !== format || !('version' in backup) ||
+      (backup.version !== 1 && backup.version !== 2 && backup.version !== 3 && backup.version !== version) ||
       !('maps' in backup) || !Array.isArray(backup.maps)) {
     throw new Error('Choose a supported PLTrainer library backup.');
   }
@@ -73,6 +75,8 @@ export function readLibraryBackup(text: string): MapLibrary {
   const rooms = backup.maps.map((value, index) => {
     try {
       const map = readMap(value);
+      if (backup.version!==version) migrateWallColors(map.definition,map.local.colors ?? {});
+      delete map.local.colors?.wall;
       if (ids.has(map.id)) throw new Error('Duplicate map ID.');
       ids.add(map.id);
       if (backup.version !== 1 && 'folderId' in (value as StoredRoom)) {

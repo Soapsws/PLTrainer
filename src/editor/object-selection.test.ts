@@ -27,7 +27,7 @@ test('selection boxes use rotated object geometry and shared fields respect thic
   const bounds = selectionBounds([wall]);
   assert.deepEqual(objectsInBox([wall],{x:bounds.x,y:bounds.y,width:.1,height:.1}),[]);
   assert.deepEqual(objectsInBox([wall,segment],bounds),[wall]);
-  assert.deepEqual(sharedObjectFields([wall,segment]),['width','boostable']);
+  assert.deepEqual(sharedObjectFields([wall,segment]),['width','boostable','color']);
 });
 
 test('rotation snaps to quarter-turns, including a wall with an existing off-axis angle', () => {

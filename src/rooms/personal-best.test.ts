@@ -64,3 +64,10 @@ test('changing Tracer difficulty defines a new course for personal bests',()=>{
   assert.ok(sameCourse(legacy,validateRoom(legacy)));
   assert.equal(sameCourse(legacy,validateRoom({...legacy,traceDifficulty:'hard'})),false);
 });
+
+test('object colors and player layer preserve personal bests',()=>{
+  const map = validateRoom({...newRoom(),mode:'navigation',goal:{x:7,y:13,width:2,height:2}});
+  const styled = validateRoom({...map,playerLayer:'below',
+    obstacles:map.obstacles.map(obstacle=>({...obstacle,color:'#112233',borderColor:'#abcdef'}))});
+  assert.ok(sameCourse(map,styled));
+});
