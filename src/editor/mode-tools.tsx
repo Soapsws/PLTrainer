@@ -163,7 +163,6 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
   };
 
   const controls = mode === 'tracer' ? <>
-    <h3>Target trace</h3>
     <div className="actions compact">
       <button type="button" aria-pressed={tool==='draw'} onClick={()=>chooseTool(tool==='draw'?null:'draw')}>Draw trace</button>
       <button type="button" aria-pressed={tool==='move'} disabled={!trace.length} onClick={()=>chooseTool(tool==='move'?null:'move')}>Move corners</button>
@@ -176,9 +175,8 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
       : 'Click to place the start. Drag to aim, then press Space to add each vertex.'}</p>
     {tool==='draw' && preview && <button type="button" onClick={addVertex}>Add vertex</button>}
   </> : mode === 'survival' ? <>
-    <h3>Hotspots</h3>
     {hotspots.length>0 && <p className="note">Click a hotspot to select it. Drag to move it, or drag its lower-right handle to resize it.</p>}
-    <button type="button" aria-pressed={tool==='hotspot'} disabled={hotspots.length >= maxHotspots} onClick={()=>chooseTool(tool==='hotspot'?null:'hotspot')}>
+    <button type="button" className="side-brackets" aria-pressed={tool==='hotspot'} disabled={hotspots.length >= maxHotspots} onClick={()=>chooseTool(tool==='hotspot'?null:'hotspot')}>
       {tool==='hotspot' ? 'Cancel placement' : 'Place hotspot'}
     </button>
     {tool==='hotspot' && <p className="note">Click the map to place the hotspot.</p>}
@@ -186,7 +184,8 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
       <option value="" disabled>Select a hotspot</option>
       {hotspots.map((spot,i)=><option key={spot.id} value={spot.id}>Hotspot {i+1}</option>)}
     </select></label>}
-    {hotspot && <div key={hotspot.id}>
+    {hotspot && <div className="selected" key={hotspot.id}>
+      <h4>Hotspot {hotspots.indexOf(hotspot)+1}</h4>
       <div className="field-grid">
         {([['x','X'],['y','Y'],['radius','Half-size']] as const).map(([key,label])=>
           <CommitNumberField key={key} label={label} value={hotspot[key]}
@@ -206,7 +205,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
         const timing = hotspot[key];
         if (timing===undefined) return null;
         const bounds = timingBounds(timing);
-        return <fieldset key={key} className="hotspot-timing">
+        return <fieldset key={key} className="inspector-subgroup hotspot-timing">
           <legend>{label} (s)</legend>
           {key==='repeat' && <p className="note">Starts when the lethal phase ends.</p>}
           <div className="field-grid">
@@ -217,9 +216,11 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
         </fieldset>;
       })}
       {timingError && <p className="error" role="alert">{timingError}</p>}
-      <button type="button" aria-keyshortcuts="Backspace" onClick={removeHotspot}>
-        Remove hotspot <em>(Backspace)</em>
-      </button>
+      <div className="inspector-footer">
+        <button type="button" className="inspector-delete" aria-keyshortcuts="Backspace" onClick={removeHotspot}>
+          Remove hotspot <em>(Backspace)</em>
+        </button>
+      </div>
     </div>}
   </> : null;
 

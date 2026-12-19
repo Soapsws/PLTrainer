@@ -38,6 +38,7 @@ export function SelectionInspector({objects,onMove,onField,onCopy,onDelete}:{
   const segments = objects.every(object=>object.kind==='wall' && object.value.kind==='snake-segment');
   const fields = sharedObjectFields(objects);
   const toggles = ['boostable','repeat'] as const;
+  const numericFields = fields.filter(key=>key!=='boostable' && key!=='repeat' && !isObjectColorField(key));
   const sharedValue = (key:ObjectField) => {
     const value = objectFieldValue(objects[0],key);
     return objects.every(object=>objectFieldValue(object,key)===value) ? value : undefined;
@@ -47,27 +48,38 @@ export function SelectionInspector({objects,onMove,onField,onCopy,onDelete}:{
     .map(object=>hotspotTimingError(object.value)).find(Boolean);
   return <section className="selected group-selection" aria-label="Selected objects">
     <h3>{objects.length} objects selected</h3>
-    <div className="actions compact">
+    <fieldset className="inspector-subgroup">
+      <legend>Position</legend>
+      <div className="field-grid">
+        <CommitNumberField label="Selection X" value={position.x} onCommit={value=>onMove('x',value)}/>
+        <CommitNumberField label="Selection Y" value={position.y} onCommit={value=>onMove('y',value)}/>
+      </div>
+    </fieldset>
+    {(numericFields.length>0 || toggles.some(key=>fields.includes(key))) && <fieldset className="inspector-subgroup">
+      <legend>Shared properties</legend>
+      <div className="field-grid">
+        {numericFields.map(key=>{
+          const value = sharedValue(key);
+          const label = segments && key==='height' ? 'Thickness' : segments && key==='width' ? 'Length' : labels[key];
+          return <CommitNumberField key={key} label={label} value={typeof value==='number' ? value : undefined}
+            onCommit={next=>onField(key,next)}/>;
+        })}
+      </div>
+      {fields.includes('repeatMin') && <p className="note">Respawn delay starts when the lethal phase ends.</p>}
+      {toggles.filter(key=>fields.includes(key)).map(key=><label className="check" key={key}>
+        <input type="checkbox" checked={sharedValue(key)===true}
+          ref={input=>{if(input)input.indeterminate=sharedValue(key)===undefined}}
+          onChange={event=>onField(key,event.currentTarget.checked)}/> {labels[key]}
+      </label>)}
+      {timingError && <p className="error" role="alert">{timingError}</p>}
+    </fieldset>}
+    {objects.every(object=>object.kind==='wall') && <fieldset className="inspector-subgroup">
+      <legend>Appearance</legend>
+      <ObjectColors objects={objects} onChange={onField}/>
+    </fieldset>}
+    <div className="actions compact inspector-footer">
       <button type="button" onClick={onCopy}>Copy selection</button>
-      <button type="button" aria-keyshortcuts="Backspace Delete" onClick={onDelete}>Delete selection</button>
+      <button type="button" className="inspector-delete" aria-keyshortcuts="Backspace Delete" onClick={onDelete}>Delete selection</button>
     </div>
-    <div className="field-grid">
-      <CommitNumberField label="Selection X" value={position.x} onCommit={value=>onMove('x',value)}/>
-      <CommitNumberField label="Selection Y" value={position.y} onCommit={value=>onMove('y',value)}/>
-      {fields.filter(key=>key!=='boostable' && key!=='repeat' && !isObjectColorField(key)).map(key=>{
-        const value = sharedValue(key);
-        const label = segments && key==='height' ? 'Thickness' : segments && key==='width' ? 'Length' : labels[key];
-        return <CommitNumberField key={key} label={label} value={typeof value==='number' ? value : undefined}
-          onCommit={next=>onField(key,next)}/>;
-      })}
-    </div>
-    {fields.includes('repeatMin') && <p className="note">Respawn delay starts when the lethal phase ends.</p>}
-    {toggles.filter(key=>fields.includes(key)).map(key=><label className="check" key={key}>
-      <input type="checkbox" checked={sharedValue(key)===true}
-        ref={input=>{if(input)input.indeterminate=sharedValue(key)===undefined}}
-        onChange={event=>onField(key,event.currentTarget.checked)}/> {labels[key]}
-    </label>)}
-    {timingError && <p className="error" role="alert">{timingError}</p>}
-    {objects.every(object=>object.kind==='wall') && <ObjectColors objects={objects} onChange={onField}/>}
   </section>;
 }

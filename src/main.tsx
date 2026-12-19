@@ -1353,37 +1353,47 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             onMove={moveSelection} onField={editSelection} onDelete={deleteSelection}
             onCopy={()=>{setCopiedItem({kind:'group',data:copyableGroup});setComponentMenu(null)}}/>
         : <>
-          <p className="note">Map positions and dimensions use world units.</p>
-          {tools.controls}
-          {gameMode==='tracer' && button('Play to Create Trace',()=>{
-            tools.reset();
-            setComponentMenu(null);
-            onRecordTrace(draft,points=>change(room=>{room.trace=points}));
-          })}
-          <h3>Arena</h3>
-          <div className="field-grid">{(['width','height'] as const).map(k=><label key={k}>{k}<input type="number" step="any" value={draft.arena[k]} onChange={e=>setNum('arena',k,Number(e.target.value))}/></label>)}</div>
-          <h3>Spawn</h3>
-          {traceStart && tracePoints ? <>
-            <p className="note">Drag the spawn marker or enter its coordinates. The first trace segment sets the heading.</p>
-            <div className="field-grid">{(['x','y'] as const).map(axis=><label key={axis}>Spawn {axis}
-              <input type="number" step="any" value={traceStart[axis]} onChange={event=>{
-                const value = event.currentTarget.valueAsNumber;
-                if (Number.isFinite(value)) change(room=>{
-                  if (room.trace?.length) room.trace = moveTraceStart(room.trace,{...room.trace[0],[axis]:value},room);
-                });
-              }}/>
+          <section className="inspector-section" aria-labelledby="arena-settings-title">
+            <h3 id="arena-settings-title">Arena</h3>
+            <div className="field-grid">{(['width','height'] as const).map(k=><label key={k}>{k==='width' ? 'Width' : 'Height'}
+              <input type="number" step="any" value={draft.arena[k]} onChange={e=>setNum('arena',k,Number(e.target.value))}/>
             </label>)}</div>
-            {tracePoints.length>=2 && <p className="note">Direction {directionBetween(tracePoints[0],tracePoints[1])}</p>}
-            <details>
-              <summary>Recording spawn</summary>
+          </section>
+          <section className="inspector-section" aria-labelledby="player-spawn-title">
+            <h3 id="player-spawn-title">Player spawn</h3>
+            {traceStart && tracePoints ? <>
+              <p className="note">Drag the spawn marker or enter its coordinates. The first trace segment sets the heading.</p>
+              <div className="field-grid">{(['x','y'] as const).map(axis=><label key={axis}>Spawn {axis}
+                <input type="number" step="any" value={traceStart[axis]} onChange={event=>{
+                  const value = event.currentTarget.valueAsNumber;
+                  if (Number.isFinite(value)) change(room=>{
+                    if (room.trace?.length) room.trace = moveTraceStart(room.trace,{...room.trace[0],[axis]:value},room);
+                  });
+                }}/>
+              </label>)}</div>
+              {tracePoints.length>=2 && <p className="note">Direction {directionBetween(tracePoints[0],tracePoints[1])}</p>}
+              <details className="inspector-subgroup">
+                <summary>Recording spawn</summary>
+                <SpawnFields value={draft.spawn} onChange={settings=>change(room=>{Object.assign(room.spawn,settings)})}/>
+              </details>
+            </> : <>
+              {gameMode==='tracer' && <p className="note">The recording starts here. Once a target trace exists, its first point becomes the play spawn.</p>}
               <SpawnFields value={draft.spawn} onChange={settings=>change(room=>{Object.assign(room.spawn,settings)})}/>
-            </details>
-          </> : <>
-            {gameMode==='tracer' && <p className="note">The recording starts here. Once a target trace exists, its first point becomes the play spawn.</p>}
-            <SpawnFields value={draft.spawn} onChange={settings=>change(room=>{Object.assign(room.spawn,settings)})}/>
-          </>}
-          {(gameMode==='navigation' || gameMode==='tracer') && <>
-            <h3>{gameMode==='tracer' ? 'End box' : 'Goal'}</h3>
+            </>}
+          </section>
+          {tools.controls && <section className="inspector-section" aria-labelledby="mode-tools-title">
+            <h3 id="mode-tools-title">{gameMode==='tracer' ? 'Target trace' : 'Hotspots'}</h3>
+            {tools.controls}
+            {gameMode==='tracer' && <div className="inspector-action">
+              {button('Play to Create Trace',()=>{
+                tools.reset();
+                setComponentMenu(null);
+                onRecordTrace(draft,points=>change(room=>{room.trace=points}));
+              })}
+            </div>}
+          </section>}
+          {(gameMode==='navigation' || gameMode==='tracer') && <section className="inspector-section" aria-labelledby="goal-settings-title">
+            <h3 id="goal-settings-title">{gameMode==='tracer' ? 'End box' : 'Goal'}</h3>
             {goal ? <>
               <RectFields value={goal} onChange={(k,n)=>change(r=>{r.goal={...goal,[k]:n}})}/>
               {gameMode==='navigation' && <button type="button" onClick={removeGoal}
@@ -1394,76 +1404,90 @@ function Editor({stored,colors,displayMode,onSave,onCancel,onRecordTrace}:{
             </> : gameMode==='navigation' && button('Add goal',()=>change(r=>{
               r.goal=defaultNavigationGoal(r.arena);
             }))}
-          </>}
-          <h3>Bots</h3>
-          {placementPicker==='bot' ? <div className="placement-picker" role="group" aria-label="Bot types">
-            <button type="button" className="placement-option" autoFocus onClick={()=>createObject('passive-heuristic')}>Passive Heuristic</button>
-            {button('Cancel',()=>setPlacementPicker(null))}
-          </div> : <button type="button" className="side-brackets" disabled={(draft.bots?.length ?? 0)>=maxBots}
-            onClick={()=>setPlacementPicker('bot')}>Place Bot</button>}
-          {Boolean(draft.bots?.length) && <label>Bot
-            <select value={selectedBot?.id ?? ''} onChange={event=>{
-              const bot = draft.bots?.find(bot=>bot.id===event.currentTarget.value);
-              selectObjects(bot ? [{kind:'bot',value:bot}] : []);
-            }}>
-              <option value="">Select a bot</option>
-              {draft.bots?.map((bot,index)=><option key={bot.id} value={bot.id}>Bot {index+1}</option>)}
-            </select>
-          </label>}
-          {selectedBot && <div className="selected" key={selectedBot.id}>
-            <h4 ref={newObjectHeading} tabIndex={-1}>Passive Heuristic Bot</h4>
-            <div className="field-grid">
-              <CommitNumberField label="Bot spawn X" value={selectedBot.x} onCommit={x=>editBot({x})}/>
-              <CommitNumberField label="Bot spawn Y" value={selectedBot.y} onCommit={y=>editBot({y})}/>
-            </div>
-            <label>Starting direction
-              <select value={selectedBot.direction} onChange={event=>editBot({direction:event.currentTarget.value as Direction})}>
-                {directions.map(direction=><option key={direction}>{direction}</option>)}
+          </section>}
+          <section className="inspector-section" aria-labelledby="bot-settings-title">
+            <h3 id="bot-settings-title">Bots</h3>
+            {placementPicker==='bot' ? <div className="placement-picker" role="group" aria-label="Bot types">
+              <button type="button" className="placement-option" autoFocus onClick={()=>createObject('passive-heuristic')}>Passive Heuristic</button>
+              {button('Cancel',()=>setPlacementPicker(null))}
+            </div> : <button type="button" className="side-brackets" disabled={(draft.bots?.length ?? 0)>=maxBots}
+              onClick={()=>setPlacementPicker('bot')}>Place Bot</button>}
+            {Boolean(draft.bots?.length) && <label>Bot
+              <select value={selectedBot?.id ?? ''} onChange={event=>{
+                const bot = draft.bots?.find(bot=>bot.id===event.currentTarget.value);
+                selectObjects(bot ? [{kind:'bot',value:bot}] : []);
+              }}>
+                <option value="">Select a bot</option>
+                {draft.bots?.map((bot,index)=><option key={bot.id} value={bot.id}>Bot {index+1}</option>)}
               </select>
-            </label>
-            <label>Spawn mode
-              <select value={selectedBot.spawnMode} onChange={event=>editBot({spawnMode:event.currentTarget.value as BotDefinition['spawnMode']})}>
-                <option value="fixed">Fixed</option><option value="random">Random</option>
-              </select>
-            </label>
-            <CommitNumberField label="Respawn delay (s)" value={selectedBot.respawnDelay} onCommit={respawnDelay=>{
-              if (respawnDelay<0) {setError('Respawn delay must be nonnegative seconds.');return false}
-              return editBot({respawnDelay});
-            }}/>
-            <CommitNumberField label="Bot starting score" value={selectedBot.startingScore} onCommit={startingScore=>{
-              try {return editBot({startingScore:validateStartingScore(startingScore)})}
-              catch (error) {setError((error as Error).message);return false}
-            }}/>
-            {button('Delete bot',deleteBot,'','Backspace')}
-          </div>}
-          <h3>Obstacles</h3>
-          {placementPicker==='obstacle' ? <div className="placement-picker" role="group" aria-label="Obstacle types">
-            <button type="button" className="placement-option" autoFocus onClick={()=>createObject('wall')}>Add Wall</button>
-            <button type="button" className="placement-option" disabled={draft.arena.height<minSnakeThickness}
-              onClick={()=>createObject('snake-segment')}>Add Snake Segment</button>
-            {button('Cancel',()=>setPlacementPicker(null))}
-          </div> : <button type="button" className="side-brackets" disabled={draft.obstacles.length>=500}
-            onClick={()=>setPlacementPicker('obstacle')}>Place Obstacle</button>}
-          {selected&&<div className="selected">
-            <h4 ref={newObjectHeading} tabIndex={-1}>{selectedIsSegment ? 'Selected snake segment' : 'Selected wall'}</h4>
-            <RectFields value={selected} snakeSegment={selectedIsSegment} onChange={(k,n)=>{
-              if (selectedIsSegment && k==='height') editSelectedWall(wall=>{
-                const height = Math.max(minSnakeThickness,Math.min(maxSnakeThickness,n));
-                return {...wall,height,y:wall.y+(wall.height-height)/2};
-              });
-              else setNum('obstacle',k,n);
-            }}/>
-            <label className="check"><input type="checkbox" checked={selected.boostable} onChange={e=>change(r=>{r.obstacles.find(o=>o.id===sel)!.boostable=e.target.checked})}/>
-              {selectedIsSegment ? 'Boostable centerline' : 'Boostable edges'}</label>
-            <ObjectColors objects={[{kind:'wall',value:selected}]}
-              onChange={(key,value)=>change(room=>{
-                const wall = room.obstacles.find(obstacle=>obstacle.id===selected.id);
-                if (wall) wall[key] = value;
-              })}/>
-            <button type="button" aria-keyshortcuts="Backspace" onClick={deleteWall}>
-              Delete {selectedIsSegment ? 'snake segment' : 'wall'} <em>(Backspace)</em>
-            </button>
-          </div>}
+            </label>}
+            {selectedBot && <div className="selected" key={selectedBot.id}>
+              <h4 ref={newObjectHeading} tabIndex={-1}>Passive Heuristic Bot</h4>
+              <fieldset className="inspector-subgroup">
+                <legend>Spawn settings</legend>
+                <div className="field-grid">
+                  <CommitNumberField label="Bot spawn X" value={selectedBot.x} onCommit={x=>editBot({x})}/>
+                  <CommitNumberField label="Bot spawn Y" value={selectedBot.y} onCommit={y=>editBot({y})}/>
+                </div>
+                <label>Starting direction
+                  <select value={selectedBot.direction} onChange={event=>editBot({direction:event.currentTarget.value as Direction})}>
+                    {directions.map(direction=><option key={direction}>{direction}</option>)}
+                  </select>
+                </label>
+                <label>Spawn mode
+                  <select value={selectedBot.spawnMode} onChange={event=>editBot({spawnMode:event.currentTarget.value as BotDefinition['spawnMode']})}>
+                    <option value="fixed">Fixed</option><option value="random">Random</option>
+                  </select>
+                </label>
+              </fieldset>
+              <div className="field-grid">
+                <CommitNumberField label="Respawn delay (s)" value={selectedBot.respawnDelay} onCommit={respawnDelay=>{
+                  if (respawnDelay<0) {setError('Respawn delay must be nonnegative seconds.');return false}
+                  return editBot({respawnDelay});
+                }}/>
+                <CommitNumberField label="Bot starting score" value={selectedBot.startingScore} onCommit={startingScore=>{
+                  try {return editBot({startingScore:validateStartingScore(startingScore)})}
+                  catch (error) {setError((error as Error).message);return false}
+                }}/>
+              </div>
+              <div className="inspector-footer">{button('Delete bot',deleteBot,'inspector-delete','Backspace')}</div>
+            </div>}
+          </section>
+          <section className="inspector-section" aria-labelledby="obstacle-settings-title">
+            <h3 id="obstacle-settings-title">Obstacles</h3>
+            {placementPicker==='obstacle' ? <div className="placement-picker" role="group" aria-label="Obstacle types">
+              <button type="button" className="placement-option" autoFocus onClick={()=>createObject('wall')}>Add Wall</button>
+              <button type="button" className="placement-option" disabled={draft.arena.height<minSnakeThickness}
+                onClick={()=>createObject('snake-segment')}>Add Snake Segment</button>
+              {button('Cancel',()=>setPlacementPicker(null))}
+            </div> : <button type="button" className="side-brackets" disabled={draft.obstacles.length>=500}
+              onClick={()=>setPlacementPicker('obstacle')}>Place Obstacle</button>}
+            {selected&&<div className="selected">
+              <h4 ref={newObjectHeading} tabIndex={-1}>{selectedIsSegment ? 'Selected snake segment' : 'Selected wall'}</h4>
+              <RectFields value={selected} snakeSegment={selectedIsSegment} onChange={(k,n)=>{
+                if (selectedIsSegment && k==='height') editSelectedWall(wall=>{
+                  const height = Math.max(minSnakeThickness,Math.min(maxSnakeThickness,n));
+                  return {...wall,height,y:wall.y+(wall.height-height)/2};
+                });
+                else setNum('obstacle',k,n);
+              }}/>
+              <label className="check"><input type="checkbox" checked={selected.boostable} onChange={e=>change(r=>{r.obstacles.find(o=>o.id===sel)!.boostable=e.target.checked})}/>
+                {selectedIsSegment ? 'Boostable centerline' : 'Boostable edges'}</label>
+              <fieldset className="inspector-subgroup">
+                <legend>Appearance</legend>
+                <ObjectColors objects={[{kind:'wall',value:selected}]}
+                  onChange={(key,value)=>change(room=>{
+                    const wall = room.obstacles.find(obstacle=>obstacle.id===selected.id);
+                    if (wall) wall[key] = value;
+                  })}/>
+              </fieldset>
+              <div className="inspector-footer">
+                <button type="button" className="inspector-delete" aria-keyshortcuts="Backspace" onClick={deleteWall}>
+                  Delete {selectedIsSegment ? 'snake segment' : 'wall'} <em>(Backspace)</em>
+                </button>
+              </div>
+            </div>}
+          </section>
         </>}
       </aside>
     </div>
