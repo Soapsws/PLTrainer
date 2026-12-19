@@ -75,7 +75,13 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
         <p>Travel alongside a boostable surface to build speed. The sparks indicate active rubbing, and the speed boost can linger after they disappear. Dashed wall borders and white dashes on snake segments identify non-boostable objects.</p>
         <p>Hold <kbd>Shift</kbd> for the strongest rubbing rate. Food and eating are temporarily paused in play. Saved maps still store food placements.</p>
         <p>Walls are solid. Your head collides with a snake segment only when it reaches the centerline, so visible bodies can overlap without a crash. Use <kbd>X</kbd> to inspect centerlines.</p>
-        <p>In <strong>Passive Target Practice</strong>, three colored snakes patrol among walls and snake segments. They look for escapes around you and each other. Cut off their routes with your body while avoiding their centerlines. Bots use the same turn limits as players, with zero added latency or jitter. Each bot respawns on its own timer. The run continues while bots are waiting to respawn.</p>
+      </section>
+      <section>
+        <h3>Bot Guide</h3>
+        <h4>Passive Heuristic</h4>
+        <p>A basic, heuristic-driven bot with survival instincts and rudimentary autonomy. It’s a good target for practicing hunting in different scenarios. It patrols, looks ahead for collisions, and turns away from obstacles and other snakes when it sees an escape.</p>
+        <p>Start with <strong>Passive Target Practice</strong> in <strong>Pre-Built Maps</strong>. Three bots patrol among walls and snake segments. Try cutting off their escape routes with your body while avoiding their centerlines.</p>
+        <p>Bots follow the same turn limits as players, with zero added latency or jitter. They gain speed by rubbing alongside boostable surfaces. Each bot respawns on its own timer, so the run continues even when all bots are down.</p>
       </section>
       <section>
         <h3>Map editor</h3>
