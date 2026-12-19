@@ -21,7 +21,9 @@ export const gameModeNames: Record<GameMode,string> = {
 export type TimingBounds = {min:number; max:number};
 export type HotspotTiming = number | TimingBounds;
 export type Hotspot = Point & {
-  id:string; radius:number; start:HotspotTiming; warning:HotspotTiming; active:HotspotTiming; repeat?:HotspotTiming;
+  id:string; radius:number; start:HotspotTiming; warning:HotspotTiming; active:HotspotTiming;
+  /** Delay from the end of lethality to the next warning. */
+  repeat?:HotspotTiming;
 };
 
 export function timingBounds(timing:HotspotTiming):TimingBounds {
@@ -106,15 +108,10 @@ export function validateHotspotTimings(spot:Pick<Hotspot,'start'|'warning'|'acti
   const start = validateTiming(spot.start,'first warning',0);
   const warning = validateTiming(spot.warning,'warning duration',.05);
   const active = validateTiming(spot.active,'lethal duration',.05);
-  const longestCycle = timingBounds(warning).max+timingBounds(active).max;
-  const repeat = spot.repeat===undefined ? undefined : validateTiming(spot.repeat,'time between spawns',0);
-  if (!finite(timingBounds(start).max+longestCycle) ||
-      (repeat!==undefined && !finite(timingBounds(start).max+timingBounds(repeat).max))) {
+  const repeat = spot.repeat===undefined ? undefined : validateTiming(spot.repeat,'respawn delay',0);
+  const firstLethalEnd = timingBounds(start).max+timingBounds(warning).max+timingBounds(active).max;
+  if (!finite(firstLethalEnd+(repeat===undefined ? 0 : timingBounds(repeat).max))) {
     throw new Error('The hotspot timing is too large.');
-  }
-  // Accept decimal sums such as 0.1 + 0.2 versus 0.3 without rewriting the entered interval.
-  if (repeat!==undefined && longestCycle-timingBounds(repeat).min>Number.EPSILON*longestCycle) {
-    throw new Error(`Hotspot time between spawns must be at least ${Number(longestCycle.toPrecision(15))} s, the longest warning plus lethal duration.`);
   }
   return {start,warning,active,...(repeat!==undefined && {repeat})};
 }

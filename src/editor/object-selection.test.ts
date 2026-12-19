@@ -67,10 +67,9 @@ test('editing a shared hotspot bound preserves the other bounds until explicitly
   assert.equal(room.hotspots[0].repeat,7);
   assert.throws(()=>validateRoom(room),/maximum must be at least its minimum/);
   updateObjects(room,[editObjectField(changed,'warningMax',8.25,room.arena)!]);
-  assert.equal(room.hotspots[0].repeat,7);
-  assert.throws(()=>validateRoom(room),/time between spawns must be at least 9.25/);
+  assert.equal(validateRoom(room).hotspots![0].repeat,7);
   const current = mapObjects(room).at(-1)!;
-  const repeatMin = editObjectField(current,'repeatMin',9.25,room.arena)!;
-  updateObjects(room,[editObjectField(repeatMin,'repeatMax',9.5,room.arena)!]);
-  assert.deepEqual(timingBounds(validateRoom(room).hotspots![0].repeat!),{min:9.25,max:9.5});
+  const repeatMin = editObjectField(current,'repeatMin',.6,room.arena)!;
+  updateObjects(room,[editObjectField(repeatMin,'repeatMax',1,room.arena)!]);
+  assert.deepEqual(timingBounds(validateRoom(room).hotspots![0].repeat!),{min:.6,max:1});
 });

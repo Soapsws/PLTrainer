@@ -22,7 +22,7 @@ function hotspotCycle(spot:Hotspot,start:number,random:()=>number) {
   const warning = sample(spot.warning,random);
   const lethal = start+warning;
   const end = lethal+sample(spot.active,random);
-  const repeatAt = spot.repeat===undefined ? Infinity : Math.max(end,start+sample(spot.repeat,random));
+  const repeatAt = spot.repeat===undefined ? Infinity : end+sample(spot.repeat,random);
   return {start,warning,lethal,end,repeatAt};
 }
 

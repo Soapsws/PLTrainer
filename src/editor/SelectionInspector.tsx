@@ -9,7 +9,7 @@ const labels:Record<ObjectField,string> = {
   startMin:'First warning min (s)',startMax:'First warning max (s)',
   warningMin:'Warning min (s)',warningMax:'Warning max (s)',
   activeMin:'Lethal min (s)',activeMax:'Lethal max (s)',
-  repeat:'Repeat hotspots',repeatMin:'Time between spawns min (s)',repeatMax:'Time between spawns max (s)',
+  repeat:'Repeat hotspots',repeatMin:'Respawn delay min (s)',repeatMax:'Respawn delay max (s)',
 };
 
 type ObstacleSelection = Extract<MapObject,{kind:'wall'}>;
@@ -61,6 +61,7 @@ export function SelectionInspector({objects,onMove,onField,onCopy,onDelete}:{
           onCommit={next=>onField(key,next)}/>;
       })}
     </div>
+    {fields.includes('repeatMin') && <p className="note">Respawn delay starts when the lethal phase ends.</p>}
     {toggles.filter(key=>fields.includes(key)).map(key=><label className="check" key={key}>
       <input type="checkbox" checked={sharedValue(key)===true}
         ref={input=>{if(input)input.indeterminate=sharedValue(key)===undefined}}

@@ -139,7 +139,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
     ['start','First warning'],
     ['warning','Warning duration'],
     ['active','Lethal duration'],
-    ['repeat','Time between spawns'],
+    ['repeat','Respawn delay'],
   ] as const;
   const overlay:EditorOverlay = {
     tracePreview: visual && tool==='draw' ? preview : undefined,
@@ -208,6 +208,7 @@ export function useModeTools(room:RoomDefinition, change:Change, visual:boolean)
         const bounds = timingBounds(timing);
         return <fieldset key={key} className="hotspot-timing">
           <legend>{label} (s)</legend>
+          {key==='repeat' && <p className="note">Starts when the lethal phase ends.</p>}
           <div className="field-grid">
             {([['min','Min'],['max','Max']] as const).map(([bound,caption])=>
               <CommitNumberField key={bound} label={caption} ariaLabel={`${label} ${caption.toLowerCase()}`}

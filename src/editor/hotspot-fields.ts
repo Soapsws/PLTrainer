@@ -8,7 +8,7 @@ export function setHotspotTiming(spot:Hotspot,key:'start'|'warning'|'active'|'re
 }
 
 export function setHotspotRepeat(spot:Hotspot,enabled:boolean) {
-  if (enabled) spot.repeat ??= Math.max(7,timingBounds(spot.warning).max+timingBounds(spot.active).max);
+  if (enabled) spot.repeat ??= 7;
   else delete spot.repeat;
 }
 

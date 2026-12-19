@@ -98,12 +98,11 @@ test('legacy hotspot timers stay fixed and ranged timers round-trip through JSON
   assert.deepEqual(map.hotspots,[fixed,varied]);
   assert.deepEqual(validateRoom(JSON.parse(roomJSON(map))),map);
   assert.throws(()=>validateRoom({...map,hotspots:[{...varied,start:{min:5,max:2}}]}),/maximum must be at least its minimum/);
-  assert.throws(()=>validateRoom({...map,hotspots:[{...varied,repeat:{min:1,max:5}}]}),/time between spawns must be at least 2/);
+  assert.throws(()=>validateRoom({...map,hotspots:[{...varied,repeat:{min:-1,max:5}}]}),/respawn delay bounds must be at least 0/);
 });
 
-test('decimal repeat intervals equal to the warning plus lethal duration survive JSON',()=>{
-  const spot = {id:'fractional',x:8,y:8,radius:.125,start:.15,warning:.1,active:.2,repeat:.3};
+test('zero and short decimal hotspot respawn delays survive JSON',()=>{
+  const spot = {id:'fractional',x:8,y:8,radius:.125,start:.15,warning:.6,active:1,repeat:{min:0,max:.6}};
   const map = validateRoom({...newRoom(),mode:'survival',hotspots:[spot]});
   assert.deepEqual(validateRoom(JSON.parse(roomJSON(map))).hotspots,[spot]);
-  assert.throws(()=>validateRoom({...map,hotspots:[{...spot,repeat:.299}]}),/at least 0\.3 s/);
 });
