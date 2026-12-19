@@ -5,18 +5,10 @@ import { growWithTravel, resolveCardinalTurn, tailTravelAfterGrowth } from './sh
 import { clientCoordinatesPerWorldUnit } from './world-units.ts';
 import { lengthForScore, thicknessForLength } from './snake-size.ts';
 
-// These rules preserve the trainer's pre-split behavior. The rubbing fit
-// does not validate food, growth, or turn timing.
 const provisionalFood = {
   intervalSeconds:.1,
   pickupRadius:.6,
   scorePerPickup:10,
-  comboWindowSeconds:.5,
-  comboThreshold:5,
-  comboIncrement:2,
-  comboCap:255,
-  decay:1,
-  speedPerComboUnit:.006,
 };
 
 const referenceCamera = {
@@ -43,17 +35,6 @@ const parallelWithinSegment:CornerEligibility = (head,a,b,heading) => {
   if (start===end || Math.abs(end-start)+1e-12<perpendicular) return false;
   return position >= Math.min(start,end) && position <= Math.max(start,end);
 };
-
-function nextFoodSpeed(foodSpeed:number, combo:boolean) {
-  const food = provisionalFood;
-  const base = rubbingCalibration.baseSpeed;
-  let extra = Math.max(0,((base+foodSpeed)-base)/food.speedPerComboUnit);
-  if (combo && extra<food.comboCap) extra = Math.min(food.comboCap,extra+food.comboIncrement);
-  else if (!combo) extra = Math.max(0,extra-food.decay);
-  return (base+extra*food.speedPerComboUnit)-base;
-}
-
-const speedWithFood = (speed:number,foodSpeed:number)=>speed+foodSpeed;
 
 export const calibratedProfile:PhysicsProfile = {
   movement:{
@@ -90,17 +71,10 @@ export const calibratedProfile:PhysicsProfile = {
     intervalSeconds:provisionalFood.intervalSeconds,
     pickupRadius:provisionalFood.pickupRadius,
     scorePerPickup:provisionalFood.scorePerPickup,
-    comboWindowSeconds:provisionalFood.comboWindowSeconds,
-    comboThreshold:provisionalFood.comboThreshold,
-    advanceVelocity:({foodSpeed,rubbingSpeed,combo})=>{
-      const next = nextFoodSpeed(foodSpeed,combo);
-      return {speed:speedWithFood(rubbingSpeed,next),foodSpeed:next};
-    },
   },
   rubbing:{
     intervalSeconds:rubbingCalibration.intervalSeconds,
     advance:advanceRubbing,
-    speedWithFood,
   },
   timing:{
     resolveTurn:resolveCardinalTurn,

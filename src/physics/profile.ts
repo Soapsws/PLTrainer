@@ -7,8 +7,6 @@ export type BoostSource = { kind: 'obstacle' | 'boundary' | 'snake'; id: string;
 export type SnakeSurface = {id:string; body:readonly Point[]};
 export type CornerEligibility = (head:Point, start:Point, end:Point, heading:Direction)=>boolean;
 export type Viewport = {width:number;height:number};
-export type FoodVelocity = {speed:number;foodSpeed:number};
-export type FoodVelocityInput = FoodVelocity & {rubbingSpeed:number;combo:boolean};
 export type GrowthLengths = {visualLength:number;targetLength:number};
 
 export type PhysicsProfile = {
@@ -41,14 +39,10 @@ export type PhysicsProfile = {
     intervalSeconds:number;
     pickupRadius:number;
     scorePerPickup:number;
-    comboWindowSeconds:number;
-    comboThreshold:number;
-    advanceVelocity:(input:FoodVelocityInput)=>FoodVelocity;
   };
   rubbing?: {
     intervalSeconds:number;
-    advance:(state:RubbingState,distance:number|null)=>void;
-    speedWithFood:(rubbingSpeed:number,foodSpeed:number)=>number;
+    advance: (state: RubbingState, distance: number | null, eatenLength?: number) => void;
   };
   timing: {
     resolveTurn:(current:Direction,requested:Direction)=>Direction;
