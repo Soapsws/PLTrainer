@@ -187,11 +187,14 @@ textarea { background: var(--panel); }
 .game .game-hud { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 .game-overlay .actions.compact { gap: 4px; }
 .boost-shortcut { padding: 5px 10px; color: var(--muted); white-space: nowrap; }
-.game-status { display: grid; justify-self: start; gap: 4px; margin: 0; }
+.game-status { display: grid; justify-self: start; gap: 4px; margin: 0; background: #0b1422e8; }
 .game-status > div { display: flex; align-items: baseline; gap: 6px; }
 .game-status dt { color: var(--muted); font-size: 13px; }
 .game-status dd { margin: 0; white-space: nowrap; font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .game-status small { color: var(--muted); font-size: 14px; font-weight: 400; }
+.game-primary-stat dt { color: #d7e2f4; font-size: 14px; }
+.game-primary-stat dd { color: #fff; font-size: clamp(28px, 3vw, 36px); font-weight: 750; }
+.game-primary-stat small { color: inherit; font-size: .6em; font-weight: 600; }
 .game-hud button, .diagnostics-heading button, .outcome button { pointer-events: auto; }
 .game button:not(.primary):hover { background: #ffffff1c; }
 .game-hud button[aria-expanded="true"] { color: var(--accent); }
@@ -268,7 +271,7 @@ textarea { background: var(--panel); }
   }
   .game-diagnostics { grid-row: 2; }
 }
-@media (max-width: 900px) {
+@media (max-width: 980px) {
   .game, .game:has(.game-diagnostics:not([hidden])) {
     grid-template-rows: auto fit-content(55%) minmax(0,1fr);
   }

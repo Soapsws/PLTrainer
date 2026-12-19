@@ -1640,8 +1640,8 @@ return <>
       <span>Starting in</span><strong>{countdownRemaining}</strong>
     </div>}
     <dl className="game-status" aria-label="Run stats">
-      {run.mode!=='tracer' && <div><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>}
-      {run.trace && <div><dt>Accuracy:</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
+      {run.mode!=='tracer' && <div className="game-primary-stat"><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>}
+      {run.trace && <div className="game-primary-stat"><dt>Accuracy:</dt><dd>{hudAccuracy===null ? '—' : <>{hudAccuracy.toFixed(1)}<small>%</small></>}</dd></div>}
       {!recording && (run.mode==='survival' || run.result) &&
         <div><dt>Time:</dt><dd>{(run.result?.elapsed ?? time).toFixed(2)} <small>s</small></dd></div>}
     </dl>
