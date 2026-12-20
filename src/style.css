@@ -274,26 +274,21 @@ textarea { background: var(--panel); }
 .screen-cam-shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; margin: 16px 0 0; }
 .screen-cam-shortcuts dd { margin: 0; color: var(--muted); }
 .screen-cam-shortcuts kbd { display: inline-block; padding: 0 6px; background: #2b3039; }
-.trainer-docs { width: min(640px, 92vw); max-height: 88dvh; overflow: hidden; }
+.trainer-docs { width: min(760px, 92vw); max-height: 88dvh; overflow: hidden; }
 .trainer-docs[open] { display: flex; flex-direction: column; }
 .docs-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .docs-header h2 { margin: 0; font-size: 22px; }
+.docs-navigation { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; padding: 0 0 12px; border-bottom: 1px solid var(--border); }
+.docs-navigation label { flex: 1 1 14rem; margin: 10px 0 0; }
+.docs-navigation a { color: var(--accent); padding-block: 8px; }
 .docs-content { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 6px 0 0; }
 .docs-content:focus-visible { outline-offset: -2px; }
-.docs-content section + section { margin-top: 18px; }
-.docs-content h3 { font-size: 16px; }
-.docs-content h4 { color: var(--muted); }
-.docs-content p, .docs-content ul { margin: 6px 0 0; }
+.docs-content section { margin-top: 22px; }
+.docs-content h3 { font-size: 18px; scroll-margin-block-start: 12px; }
+.docs-content h4 { font-size: 15px; margin: 14px 0 0; }
+.docs-content p, .docs-content ul { margin: 8px 0 0; line-height: 1.5; }
 .docs-content ul { padding-inline-start: 1.3em; }
-.docs-content li + li { margin-top: 5px; }
-.docs-control-group { margin-top: 9px; }
-.docs-keys, .docs-modes { margin: 5px 0 0; }
-.docs-keys > div, .docs-modes { display: grid; grid-template-columns: minmax(7rem, 34%) 1fr; align-items: baseline; gap: 5px 12px; }
-.docs-keys > div + div { margin-top: 5px; }
-.docs-keys dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px; }
-.docs-keys dd, .docs-modes dd { margin: 0; }
-.docs-modes dt { font-weight: 600; }
-.docs-content kbd { display: inline-block; background: #2b3039; padding: 0 4px; font: 12px/1.55 ui-monospace, monospace; white-space: nowrap; }
+.docs-content li + li { margin-top: 7px; }
 .color-fields { display: grid; gap: 7px; }
 .color-fields label { display: grid; grid-template-columns: 1fr 44px 8ch; align-items: center; gap: 10px; margin: 0; }
 .color-fields input[type="color"] { width: 44px; height: 28px; padding: 2px; margin: 0; cursor: pointer; }
