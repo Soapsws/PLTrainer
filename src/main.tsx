@@ -1686,6 +1686,7 @@ useEffect(()=>{
   return ()=>window.removeEventListener('keydown',capture);
 },[screenCam,playing,run,colors,displayMode]);
 const [countdownRemaining,setCountdownRemaining] = useState(0);
+const visibleCountdown = run?.result ? respawnCountdown : countdownRemaining;
 const frameDiagnostics = useRef<FrameDiagnostics>({fps:null,turnDelaysMs:[]});
 const resetRunClock = (next:SimulationState,clock:{current:number}) => {
   const countdown = next.room.countdown ?? 0;
@@ -2187,8 +2188,8 @@ return <>
     <div className="game-map" ref={gameMapRef}>
       <CanvasView room={run.room} run={run} drawRef={paintRunRef} resetViewRef={resetRunViewRef} displayMode={displayMode} colors={colors}/>
     </div>
-    {countdownRemaining>0 && !run.result && <div className="game-countdown" role="status">
-      <span>Starting in</span><strong>{countdownRemaining}</strong>
+    {visibleCountdown>0 && <div className="game-countdown" role="status">
+      <span>{run.result ? 'Respawning in' : 'Starting in'}</span><strong>{visibleCountdown}</strong>
     </div>}
     <dl className="game-status" aria-label="Run stats">
       {run.mode!=='tracer' && <div className="game-primary-stat"><dt>Score:</dt><dd>{Math.floor(run.bodyState.score + 1e-9).toLocaleString()}</dd></div>}
@@ -2234,8 +2235,8 @@ return <>
           <span><i aria-hidden="true" style={{borderColor:colors.targetPath,borderTopStyle:'dashed'}}/>Target path</span>
           <span><i aria-hidden="true" style={{borderColor:colors.traveledPath}}/>Your path</span>
         </p>}
-        {session && <p className="note" role="status">{session.respawn ?
-          respawnCountdown>0 ? `Respawning in ${respawnCountdown}…` : 'Waiting for a clear spawn…'
+        {session && respawnCountdown===0 && <p className="note" role="status">{session.respawn ?
+          'Waiting for a clear spawn…'
           : 'The session is still running. Your last body is visible for review.'}</p>}
         <div className="actions compact">
           <button type="button" className="primary" aria-keyshortcuts="Enter" disabled={Boolean(session?.respawn)}
