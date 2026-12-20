@@ -1598,9 +1598,9 @@ function personalBestSummary(map:StoredRoom) {
   switch (modeFor(map.definition)) {
     case 'survival': return {label:'Best time',value:best?.mode==='survival' ? `${best.seconds.toFixed(2)} s` : '—'};
     case 'tracer': return {
-      label:best?.mode==='tracer' && best.scoringVersion!==traceScoringVersion(map.definition.traceDifficulty)
-        ? 'Best accuracy (previous rules)' : 'Best accuracy',
-      value:best?.mode==='tracer' ? `${best.accuracy.toFixed(1)}%` : '—',
+      label:'Best accuracy',
+      value:best?.mode==='tracer' && best.scoringVersion===traceScoringVersion(map.definition.traceDifficulty)
+        ? `${best.accuracy.toFixed(1)}%` : '—',
     };
     case 'navigation': return {label:'Verification',value:best?.mode==='navigation' ? 'Verified' : 'Not verified'};
     case 'freestyle': return null;

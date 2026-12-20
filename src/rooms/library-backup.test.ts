@@ -59,6 +59,18 @@ test('conflicting IDs retain both copies with their own records and colors', () 
   assert.deepEqual(added.local, backup.local);
 });
 
+test('pre-reset backups still restore maps, folders and settings without reviving records',()=>{
+  const folder = {id:'test',name:'Practice'};
+  const maps = [sampleMap({mode:'navigation'}),sampleMap({mode:'tracer',accuracy:99,scoringVersion:8}),
+    sampleMap({mode:'survival',seconds:40})].map(map=>({...map,folderId:folder.id}));
+  const backup = JSON.parse(exportLibrary({rooms:maps,folders:[folder]},defaultColors));
+  backup.version = 4;
+  const restored = readLibraryBackup(JSON.stringify(backup));
+  assert.deepEqual(restored.folders,[folder]);
+  assert.deepEqual(restored.rooms.map(map=>map.definition),maps.map(map=>map.definition));
+  assert.ok(restored.rooms.every(map=>map.folderId===folder.id && map.local.starred && map.local.personalBest===undefined));
+});
+
 test('invalid backups reject the whole file and map JSON stays separate', () => {
   const valid = sampleMap({mode:'tracer',accuracy:99});
   const invalid = {...sampleMap({mode:'survival',seconds:22}),local:{lastDeath:null,colors:{wallBorder:'bad'}}};

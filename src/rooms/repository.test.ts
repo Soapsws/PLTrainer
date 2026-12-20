@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newRoom,type PersonalBest} from '../domain/model.ts';
+import {newRoom,type PersonalBest,type StoredRoom} from '../domain/model.ts';
 import {calibratedProfile} from '../physics/calibrated-profile.ts';
 import {loadLibrary,makeStored,saveLibrary} from './repository.ts';
 import {removeFolder} from "./folders.ts";
@@ -90,7 +90,7 @@ test('personal bests survive reload without being included in map definitions',(
   }
 });
 
-test('legacy libraries drop old profile choices and retain only comparable records',()=>{
+test('legacy libraries drop old profile choices and records',()=>{
   const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   const records = [
     {mode:'navigation'}, {mode:'survival',seconds:9}, {mode:'tracer',accuracy:100},
@@ -110,12 +110,12 @@ test('legacy libraries drop old profile choices and retain only comparable recor
   }});
   try {
     const loaded = loadLibrary().rooms;
-    assert.deepEqual(loaded.map(map=>map.local.personalBest),[records[0],records[1],undefined]);
+    assert.ok(loaded.every(map=>map.local.personalBest===undefined));
     assert.ok(loaded.every(map=>map.definition.startingScore===250));
     assert.ok(loaded.every(map=>map.definition.latencyMs===20 && !('config' in map.local)));
     saveLibrary({rooms:loaded,folders:[]});
     assert.deepEqual(loadLibrary().rooms,loaded);
-    assert.equal(JSON.parse(saved).version,5);
+    assert.equal(JSON.parse(saved).version,6);
 
     const explicitScore = {...rooms[0],definition:{...rooms[0].definition,startingScore:0,latencyMs:0}};
     saved = JSON.stringify({version:4,rooms:[explicitScore]});
@@ -131,6 +131,36 @@ test('legacy libraries drop old profile choices and retain only comparable recor
   } finally {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
     else delete (globalThis as {localStorage?:Storage}).localStorage;
+  }
+});
+
+test('the one-time record reset preserves the rest of the current library and allows new records',()=>{
+  const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const folder = {id:'custom',name:'My maps'};
+  const records:PersonalBest[] = [{mode:'navigation'},{mode:'tracer',accuracy:99,scoringVersion:8},{mode:'survival',seconds:40}];
+  const rooms = records.map(personalBest=>({
+    ...makeStored({...newRoom(),mode:personalBest.mode,trace:[{x:5,y:14},{x:6,y:14}],
+      goal:{x:32,y:12,width:2,height:3},startingScore:400,description:'Practice notes'},personalBest.mode),
+    folderId:folder.id,local:{lastDeath:{x:4,y:4},starred:true,colors:{wallBorder:'#abcdef'},personalBest},
+  }));
+  const installedPrebuiltMaps = ['prebuilt:example'];
+  let saved = JSON.stringify({version:5,rooms,folders:[folder],installedPrebuiltMaps});
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:()=>saved, setItem:(_key:string,value:string)=>{saved=value},
+  }});
+  try {
+    const reset = loadLibrary();
+    const expected = rooms.map(({local:{personalBest:_,...local},...map})=>({...map,local}));
+    assert.deepEqual(reset,{rooms:expected,folders:[folder],installedPrebuiltMaps});
+    assert.equal(JSON.parse(saved).version,6);
+    assert.ok(JSON.parse(saved).rooms.every((map:StoredRoom)=>!('personalBest' in map.local)));
+    const [navigation,...others] = reset.rooms;
+    const next = {...reset,rooms:[{...navigation,local:{...navigation.local,personalBest:records[0]}},...others]};
+    saveLibrary(next);
+    assert.deepEqual(loadLibrary(),next);
+  } finally {
+    if (original) Object.defineProperty(globalThis,'localStorage',original);
+    else delete (globalThis as Partial<typeof globalThis>).localStorage;
   }
 });
 

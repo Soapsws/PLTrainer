@@ -4,7 +4,7 @@ import { groupFolders, readFolders, readInstalledPrebuiltMaps, type MapFolder, t
 import { readPersonalBest } from './personal-best.ts';
 
 const format = 'pltrainer-library';
-const version = 4;
+const version = 5;
 
 export function exportLibrary({rooms,folders,installedPrebuiltMaps}: MapLibrary, baseColors: Colors): string {
   const maps = rooms.map(map => {
@@ -15,7 +15,7 @@ export function exportLibrary({rooms,folders,installedPrebuiltMaps}: MapLibrary,
   return JSON.stringify({format, version, maps, folders, installedPrebuiltMaps}, null, 2) + '\n';
 }
 
-function readMap(value: unknown): StoredRoom {
+function readMap(value: unknown, restoreRecords:boolean): StoredRoom {
   if (!value || typeof value !== 'object' || !('id' in value) ||
       typeof value.id !== 'string' || !value.id.trim() || !('definition' in value) ||
       !('local' in value) || !value.local || typeof value.local !== 'object' ||
@@ -25,8 +25,8 @@ function readMap(value: unknown): StoredRoom {
 
   const definition = readSavedRoomDefinition(value.definition);
   const local = value.local as Record<string, unknown>;
-  const personalBest = readPersonalBest(local.personalBest, modeFor(definition));
-  if (local.personalBest !== undefined && !personalBest) {
+  const personalBest = restoreRecords ? readPersonalBest(local.personalBest, modeFor(definition)) : undefined;
+  if (restoreRecords && local.personalBest !== undefined && !personalBest) {
     throw new Error('Invalid personal best.');
   }
   if (local.starred !== undefined && typeof local.starred !== 'boolean') {
@@ -64,7 +64,7 @@ export function readLibraryBackup(text: string): MapLibrary {
   }
   if (!backup || typeof backup !== 'object' || !('format' in backup) ||
       backup.format !== format || !('version' in backup) ||
-      (backup.version !== 1 && backup.version !== 2 && backup.version !== 3 && backup.version !== version) ||
+      (backup.version !== 1 && backup.version !== 2 && backup.version !== 3 && backup.version !== 4 && backup.version !== version) ||
       !('maps' in backup) || !Array.isArray(backup.maps)) {
     throw new Error('Choose a supported PLTrainer library backup.');
   }
@@ -72,10 +72,11 @@ export function readLibraryBackup(text: string): MapLibrary {
   const folders = backup.version === 1 ? [] : readFolders('folders' in backup ? backup.folders : undefined);
   const folderIds = new Set(folders.map(folder=>folder.id));
   const ids = new Set<string>();
+  const backupVersion = backup.version;
   const rooms = backup.maps.map((value, index) => {
     try {
-      const map = readMap(value);
-      if (backup.version!==version) migrateWallColors(map.definition,map.local.colors ?? {});
+      const map = readMap(value,backupVersion===version);
+      if (backupVersion<4) migrateWallColors(map.definition,map.local.colors ?? {});
       delete map.local.colors?.wall;
       if (ids.has(map.id)) throw new Error('Duplicate map ID.');
       ids.add(map.id);
