@@ -1,23 +1,28 @@
 {
   "schemaVersion": 1,
   "name": "Passive Target Practice",
-  "mode": "freestyle",
+  "description": "Playground map with 3 instances of a simple, heuristic-based bot. \nExplore bot settings in the editor, and try to hunt them down!",
   "countdown": 3,
-  "startingScore": 400,
-  "arena": {"width": 24, "height": 18},
-  "spawn": {"x": 4, "y": 8, "direction": "right"},
+  "startingScore": 6000,
+  "latencyMs": 0,
+  "speedMultiplier": 1,
+  "arena": {"width":20.001,"height":15.001},
+  "spawn": {"x":4,"y":8,"direction":"right"},
   "obstacles": [
-    {"id":"upper-wall","x":11.5,"y":3.6,"width":0.7,"height":2.9,"boostable":true},
-    {"id":"east-wall","x":17.2,"y":10.8,"width":2.6,"height":0.65,"boostable":false},
-    {"id":"angled-wall","x":8.8,"y":11.6,"width":2.7,"height":0.65,"boostable":true},
-    {"id":"horizontal-snake","x":6.2,"y":8.9,"width":4.3,"height":0.1,"kind":"snake-segment","boostable":true},
-    {"id":"vertical-snake","x":17,"y":6.5,"width":4.4,"height":0.135,"rotation":90,"kind":"snake-segment","boostable":true},
-    {"id":"angled-snake","x":13.3,"y":6.2,"width":3,"height":0.1,"kind":"snake-segment","boostable":false}
+    {"id":"upper-wall","x":10.358246477868224,"y":2.765641656903702,"width":6.45268120766395,"height":2.9,"boostable":true},
+    {"id":"east-wall","x":3.024656874710894,"y":12.035682382823783,"width":3.972720062668985,"height":0.65,"boostable":false},
+    {"id":"angled-wall","x":8.8,"y":8.436775507762775,"width":1.6460736718783595,"height":6.359719680956502,"boostable":true},
+    {"id":"e24bad72-08f5-41d7-9053-0e21d1d5f53d","x":3.3942253930100392,"y":4.055302090059865,"width":3.972720062668985,"height":0.65,"boostable":false,"rotation":90},
+    {"id":"c1f67971-09be-40e6-9a75-5906f4c98eee","x":13.42000439404924,"y":10.399297842129869,"width":3.972720062668985,"height":1.9244634323354926,"boostable":false}
   ],
-  "goal": null,
-  "passiveTargets": [
-    {"loop":{"x":8,"y":5,"width":8,"height":7},"startingScore":400},
-    {"loop":{"x":13,"y":9,"width":7,"height":6},"startingScore":400},
-    {"loop":{"x":4,"y":3,"width":7,"height":7},"startingScore":400}
-  ]
+  "mode": "freestyle",
+  "bots": [
+    {"id":"target-1","type":"passive-heuristic","x":8,"y":5,"direction":"right","spawnMode":"fixed","respawnDelay":3,"startingScore":6000,
+      "patrol":{"x":8,"y":5,"width":8,"height":7}},
+    {"id":"target-2","type":"passive-heuristic","x":13,"y":9,"direction":"right","spawnMode":"random","respawnDelay":3,"startingScore":400,
+      "patrol":{"x":13,"y":9,"width":7,"height":6}},
+    {"id":"target-3","type":"passive-heuristic","x":4,"y":3,"direction":"right","spawnMode":"fixed","respawnDelay":3,"startingScore":400,
+      "patrol":{"x":4,"y":3,"width":7,"height":7}}
+  ],
+  "goal": null
 }

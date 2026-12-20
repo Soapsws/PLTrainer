@@ -1,0 +1,236 @@
+{
+  "schemaVersion": 1,
+  "name": "Layered Gourd, Guarded Exit",
+  "description": "A variation of the common Gourd pattern - a hollow space with a narrow entry/exit. \n\nGoal: maximize time of survival / space taken within the gourd; exit safely by avoiding the unpredictable hotspots.\n>> application - simulates space conservation & escaping a guarded exit",
+  "countdown": 0,
+  "startingScore": 5000,
+  "latencyMs": 30,
+  "speedMultiplier": 1,
+  "arena": {
+    "width": 40,
+    "height": 28
+  },
+  "spawn": {
+    "x": 11.674324807985148,
+    "y": 12.270559376261625,
+    "direction": "right"
+  },
+  "obstacles": [
+    {
+      "id": "cd80103b-ea19-4d20-bdbe-f563e36302b1",
+      "x": 11.613668933969,
+      "y": 11.3011651202,
+      "width": 1.339731663117,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90,
+      "color": "#ff9b72"
+    },
+    {
+      "id": "bec8bb40-76ba-4dba-8e72-351e570e0da9",
+      "x": 11.256362942587,
+      "y": 10.631299288641,
+      "width": 1.0291110254674631,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "color": "#ff9b72"
+    },
+    {
+      "id": "f31b33f5-19d8-44eb-a0a1-90edd83d3a23",
+      "x": 10.062999907371,
+      "y": 9.357936253425,
+      "width": 2.546726070433,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90,
+      "color": "#ff9b72"
+    },
+    {
+      "id": "fe4346a3-792d-4861-afaf-8c66abaffccb",
+      "x": 11.256362942587,
+      "y": 8.084573218208,
+      "width": 3.247170233778,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "color": "#ff9b72"
+    },
+    {
+      "id": "40ba61a5-775f-421a-bf4a-b6662b3968b7",
+      "x": 13.162598775098,
+      "y": 9.345507619475,
+      "width": 2.521868802535,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90,
+      "color": "#ff9b72"
+    },
+    {
+      "id": "3ab4faac-8d8b-4371-a6d5-3295d9a29962",
+      "x": 13.389361587388,
+      "y": 10.606442020743,
+      "width": 1.114171588977,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "color": "#ff9b72"
+    },
+    {
+      "id": "b7bd87bf-c191-4773-a620-d5adfa71209f",
+      "x": 12.79842412594,
+      "y": 11.277379482191,
+      "width": 1.341874922897,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90,
+      "color": "#ff9b72"
+    },
+    {
+      "id": "inner-gourd-1",
+      "x": 11.669455181846619,
+      "y": 11.245378872322382,
+      "width": 1.5481591673617652,
+      "height": 0.16,
+      "boostable": false,
+      "kind": "snake-segment",
+      "rotation": 90,
+      "color": "#65f4d5"
+    },
+    {
+      "id": "inner-gourd-2",
+      "x": 11.416362942587,
+      "y": 10.471299288641,
+      "width": 1.0269908472403824,
+      "height": 0.16,
+      "boostable": false,
+      "kind": "snake-segment",
+      "color": "#65f4d5"
+    },
+    {
+      "id": "inner-gourd-3",
+      "x": 10.382999907371,
+      "y": 9.357936253425,
+      "width": 2.226726070433,
+      "height": 0.16,
+      "boostable": false,
+      "kind": "snake-segment",
+      "rotation": 90,
+      "color": "#65f4d5"
+    },
+    {
+      "id": "inner-gourd-4",
+      "x": 11.416362942587,
+      "y": 8.244573218208,
+      "width": 2.927170233778,
+      "height": 0.16,
+      "boostable": false,
+      "kind": "snake-segment",
+      "color": "#65f4d5"
+    },
+    {
+      "id": "inner-gourd-5",
+      "x": 13.162598775098,
+      "y": 9.345507619475,
+      "width": 2.201868802535,
+      "height": 0.16,
+      "boostable": false,
+      "kind": "snake-segment",
+      "rotation": 90,
+      "color": "#65f4d5"
+    },
+    {
+      "id": "inner-gourd-6",
+      "x": 13.31262643802644,
+      "y": 10.446442020743,
+      "width": 1.03090673833856,
+      "height": 0.16,
+      "boostable": false,
+      "kind": "snake-segment",
+      "color": "#65f4d5"
+    },
+    {
+      "id": "inner-gourd-7",
+      "x": 12.528410200510852,
+      "y": 11.227393407620148,
+      "width": 1.5619027737552975,
+      "height": 0.16,
+      "boostable": false,
+      "kind": "snake-segment",
+      "rotation": 90,
+      "color": "#65f4d5"
+    },
+    {
+      "id": "72e14593-9a12-48ee-8ecb-47847549eb13",
+      "x": 11.415324990546114,
+      "y": 12.014382367277436,
+      "width": 1.020583543176608,
+      "height": 0.16,
+      "boostable": false,
+      "kind": "snake-segment",
+      "color": "#65f4d5"
+    },
+    {
+      "id": "21ec4438-7afe-405a-abcd-3c630554e18e",
+      "x": 13.311006802442162,
+      "y": 12.004559295935744,
+      "width": 1.0239069723025604,
+      "height": 0.16,
+      "boostable": false,
+      "kind": "snake-segment",
+      "color": "#65f4d5"
+    }
+  ],
+  "mode": "survival",
+  "hotspots": [
+    {
+      "id": "hotspot-1",
+      "x": 12.854719096277407,
+      "y": 11.754653284446546,
+      "radius": 0.407062307014308,
+      "start": {
+        "min": 3,
+        "max": 5
+      },
+      "warning": {
+        "min": 0.5,
+        "max": 0.6
+      },
+      "active": {
+        "min": 0.5,
+        "max": 0.8
+      },
+      "repeat": {
+        "min": 0.4,
+        "max": 0.7
+      }
+    },
+    {
+      "id": "7b74124b-24fd-4cd1-86e6-d8da8a2814c1",
+      "x": 12.854479304735925,
+      "y": 10.927037182213944,
+      "radius": 0.407062307014308,
+      "start": {
+        "min": 3,
+        "max": 5
+      },
+      "warning": {
+        "min": 0.6,
+        "max": 1
+      },
+      "active": {
+        "min": 0.8,
+        "max": 1.3
+      },
+      "repeat": {
+        "min": 1.3,
+        "max": 1.7
+      }
+    }
+  ],
+  "goal": null
+}

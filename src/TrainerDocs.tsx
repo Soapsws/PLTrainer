@@ -42,7 +42,7 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
     <div className="docs-content" tabIndex={0} aria-label="Trainer guide" role="region">
       <section>
         <h3>Getting started</h3>
-        <p>Select a map to preview it, then choose <strong>Play</strong>. <strong>Pre-Built Maps</strong> includes six maps with practice for all four gamemodes. Scroll to zoom and drag to pan in the map preview, editor, or end-of-run view. In the editor, drag empty space to pan.</p>
+        <p>Select a map to preview it, then choose <strong>Play</strong>. <strong>Pre-Built Maps</strong> contains <strong>Pack 1</strong> and <strong>Pack 2</strong>, with practice for all four gamemodes. Scroll to zoom and drag to pan in the map preview, editor, or end-of-run view. In the editor, drag empty space to pan.</p>
       </section>
       <section>
         <h3>Controls</h3>
@@ -85,10 +85,8 @@ export function TrainerDocs({onClose}:{onClose:()=>void}) {
         <h3>Bot Guide</h3>
         <h4>Passive Heuristic</h4>
         <p>A basic, heuristic-driven bot with survival instincts and rudimentary autonomy. It’s a good target for practicing hunting in different scenarios. It patrols, looks ahead for collisions, and turns away from obstacles and other snakes when it sees an escape.</p>
-        <p>Start with <strong>Passive Target Practice</strong> in <strong>Pre-Built Maps</strong>. Three bots patrol among walls and snake segments. Try cutting off their escape routes with your body while avoiding their centerlines.</p>
+        <p>Start with <strong>Passive Target Practice</strong> in <strong>Pack 2</strong>. Three bots patrol among walls and snake segments. Try cutting off their escape routes with your body while avoiding their centerlines.</p>
         <p>Bots follow the same turn limits as players, with zero added latency or jitter. The map’s speed multiplier also applies to bots. They gain speed by rubbing alongside boostable surfaces. Each bot respawns on its own timer, so the run continues even when all bots are down.</p>
-        <h4>Defensive/Looper</h4>
-        <p>Builds an opening and pulls in alongside its live tail as it approaches full length. It checks that nearby opponents are outside before it seals. It follows the corners of its live trail and can widen the loop when the tail clears a corner. It checks nearby opponents’ possible cuts and can leave the loop to escape and rebuild. Try <strong>Defensive Looper Practice</strong> to hunt a 4,000-point looper across repeated Freestyle respawns.</p>
       </section>
       <section>
         <h3>Map editor</h3>

@@ -33,7 +33,7 @@ export const maxBots = 8;
 export const defaultBotRespawnDelay = 3;
 export type SpawnMode = 'fixed'|'random';
 export type SpawnPoint = Point & {direction:Direction};
-export const botTypeNames = {'passive-heuristic':'Passive Heuristic','defensive-looper':'Defensive/Looper'} as const;
+export const botTypeNames = {'passive-heuristic':'Passive Heuristic'} as const;
 export type BotType = keyof typeof botTypeNames;
 export type BotDefinition = SpawnPoint & {id:string; type:BotType; spawnMode:SpawnMode;
   respawnDelay:number; startingScore:number; patrol?:Rect};
@@ -254,7 +254,7 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
       }
     }
   }
-  const bots = readBots(v,obstacles,[spawn,...(traceSpawn ? [traceSpawn] : [])]);
+  const bots = readBots(v,obstacles,[spawn,...(traceSpawn ? [traceSpawn] : [])],allowLegacyRotation);
   // Construct the interchange shape explicitly so imported extras cannot ride along.
   return {
     schemaVersion: 1,
@@ -280,14 +280,16 @@ function parseRoom(value:unknown,allowLegacyRotation:boolean):RoomDefinition {
   };
 }
 
-function readBots(v:Record<string,unknown>,obstacles:Obstacle[],playerSpawns:Point[]):BotDefinition[] {
+function readBots(v:Record<string,unknown>,obstacles:Obstacle[],playerSpawns:Point[],fromStorage:boolean):BotDefinition[] {
   const arena = v.arena as RoomDefinition['arena'];
   const legacy = v.bots===undefined;
   const raw = legacy ? v.passiveTargets ?? (v.passiveTarget===undefined ? [] : [v.passiveTarget]) : v.bots;
   if (!Array.isArray(raw) || raw.length>maxBots) throw new Error(`A map can contain up to ${maxBots} bots.`);
   const ids = new Set<string>();
   const spawns = new Set(playerSpawns.map(({x,y})=>`${x},${y}`));
-  return raw.map((item,index)=>{
+  // Keep maps from older libraries and backups readable after retiring this bot.
+  const supported = fromStorage ? raw.filter(item=>item?.type!=='defensive-looper') : raw;
+  return supported.map((item,index)=>{
     const label = `Bot ${index+1}`;
     if (!item || typeof item!=='object') throw new Error(`${label}: invalid definition.`);
     const patrol = legacy ? item.loop : item.patrol;

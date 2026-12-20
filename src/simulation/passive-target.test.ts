@@ -3,7 +3,7 @@ import test from 'node:test';
 import { roomJSON, validateRoom } from '../domain/model.ts';
 import { firstSnakeContact } from '../physics/geometry.ts';
 import { calibratedProfile, foodPickupRules } from '../physics/calibrated-profile.ts';
-import obstaclePractice from '../rooms/prebuilt/passive-target-practice.json' with {type:'json'};
+import obstaclePractice from '../rooms/prebuilt/passive-target-practice-legacy.json' with {type:'json'};
 import { advanceTo, createRun, queueDirection, queueManualBoost } from './engine.ts';
 
 const practice = {...obstaclePractice,obstacles:[],passiveTargets:obstaclePractice.passiveTargets.slice(0,1)};

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "P-Turn",
+  "description": "Practice the P-Turn skill to turn out of tight dead ends.\n>> Try rotating the map around to train different P-turn orientations!",
+  "countdown": 0,
+  "startingScore": 5000,
+  "latencyMs": 30,
+  "speedMultiplier": 1,
+  "arena": {"width":28,"height":18.04245480045823},
+  "spawn": {"x":5,"y":9.085894610097636,"direction":"right"},
+  "obstacles": [
+    {"id":"ffb648bb-b79d-4425-b714-4b3c2774fe8f","x":4.825270712757111,"y":8.700123727855571,"width":11.090772273574462,"height":0.3447054596109709,"boostable":true},
+    {"id":"7b60ee01-ee21-423d-bc00-329fb9e2a18d","x":4.804696702436048,"y":9.167172470570629,"width":10.059803737005986,"height":0.3447054596109709,"boostable":true},
+    {"id":"4611e8b5-a310-4443-b275-8384984b4129","x":14.874060610891716,"y":9.335491554620946,"width":0.9004975552980863,"height":0.3763530313892316,"boostable":true},
+    {"id":"f8755da0-01dd-467c-974d-acc74f67a7ed","x":15.78225243144944,"y":8.699931060365847,"width":0.30352603659407507,"height":0.9631562191743037,"boostable":true}
+  ],
+  "goal": null
+}

@@ -1,0 +1,258 @@
+{
+  "schemaVersion": 1,
+  "name": "Hug Boostable Body",
+  "description": "A classic and helpful skill, whether for hunting (maximizing speed-up and preventing turnback) or for defense (sealing to choke off hunters)\n\n>> Try editing rotating the ma to train different orientations!",
+  "countdown": 3,
+  "startingScore": 5000,
+  "latencyMs": 30,
+  "speedMultiplier": 1,
+  "arena": {
+    "width": 13.205173650001704,
+    "height": 7.232390873015872
+  },
+  "spawn": {
+    "x": 1.7723214285714306,
+    "y": 1.1490575396825395,
+    "direction": "right"
+  },
+  "obstacles": [
+    {
+      "id": "follow-segment-1",
+      "x": 1.7723214285714306,
+      "y": 1.1540575396825403,
+      "width": 0.670744022152,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment"
+    },
+    {
+      "id": "follow-segment-2",
+      "x": 1.6938172256554305,
+      "y": 1.8233057647505397,
+      "width": 1.338496450136,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-3",
+      "x": 2.2830654507234307,
+      "y": 2.492553989818539,
+      "width": 0.717745854468,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment"
+    },
+    {
+      "id": "follow-segment-4",
+      "x": 2.377497628657431,
+      "y": 3.035867666352539,
+      "width": 1.086627353067,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-5",
+      "x": 2.8408113051904307,
+      "y": 3.579181342885539,
+      "width": 0.553418891702,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment"
+    },
+    {
+      "id": "follow-segment-6",
+      "x": 2.84306578276243,
+      "y": 4.050345757016538,
+      "width": 0.94232882826,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-7",
+      "x": 3.2342301968924305,
+      "y": 4.52151017114654,
+      "width": 1.407040236034,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment"
+    },
+    {
+      "id": "follow-segment-8",
+      "x": 4.44007734139243,
+      "y": 4.400317079611538,
+      "width": 0.242386183068,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-9",
+      "x": 4.481270432926431,
+      "y": 4.279123988077538,
+      "width": 0.472268713345,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment"
+    },
+    {
+      "id": "follow-segment-10",
+      "x": 4.447097143111431,
+      "y": 4.70556599123754,
+      "width": 0.852884006319,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-11",
+      "x": 4.6211963705294306,
+      "y": 5.13200799439654,
+      "width": 0.332342775742,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment"
+    },
+    {
+      "id": "follow-segment-12",
+      "x": 4.383092934576431,
+      "y": 5.450111430349539,
+      "width": 0.636206871905,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-13",
+      "x": 4.6211963705294306,
+      "y": 5.768214866301539,
+      "width": 1.751226872656,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment"
+    },
+    {
+      "id": "follow-segment-14",
+      "x": 6.06141370624143,
+      "y": 5.537205329357539,
+      "width": 0.462019073889,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-15",
+      "x": 6.21242324318543,
+      "y": 5.306195792413538,
+      "width": 0.684461604197,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment"
+    },
+    {
+      "id": "follow-segment-16",
+      "x": 6.350324456523431,
+      "y": 4.83963540155454,
+      "width": 0.933120781718,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment",
+      "rotation": 90
+    },
+    {
+      "id": "follow-segment-17",
+      "x": 6.736884847382431,
+      "y": 4.373075010695539,
+      "width": 0.180031481341,
+      "height": 0.16,
+      "boostable": true,
+      "kind": "snake-segment"
+    }
+  ],
+  "mode": "tracer",
+  "trace": [
+    {
+      "x": 1.7723214285714306,
+      "y": 1.1490575396825395
+    },
+    {
+      "x": 2.448065450723191,
+      "y": 1.1490575396825395
+    },
+    {
+      "x": 2.448065450723191,
+      "y": 2.4875539898187
+    },
+    {
+      "x": 3.005811305190873,
+      "y": 2.4875539898187
+    },
+    {
+      "x": 3.005811305190873,
+      "y": 3.5741813428860194
+    },
+    {
+      "x": 3.3992301968929244,
+      "y": 3.5741813428860194
+    },
+    {
+      "x": 3.3992301968929244,
+      "y": 4.516510171146061
+    },
+    {
+      "x": 4.476270432926557,
+      "y": 4.516510171146061
+    },
+    {
+      "x": 4.476270432926557,
+      "y": 4.274123988077806
+    },
+    {
+      "x": 4.9585391462713435,
+      "y": 4.274123988077806
+    },
+    {
+      "x": 4.9585391462713435,
+      "y": 5.297007994396838
+    },
+    {
+      "x": 4.786196370529396,
+      "y": 5.297007994396838
+    },
+    {
+      "x": 4.786196370529396,
+      "y": 5.7632148663020235
+    },
+    {
+      "x": 6.207423243185422,
+      "y": 5.7632148663020235
+    },
+    {
+      "x": 6.207423243185422,
+      "y": 5.301195792413504
+    },
+    {
+      "x": 6.731884847382467,
+      "y": 5.301195792413504
+    },
+    {
+      "x": 6.731884847382467,
+      "y": 4.368075010695913
+    },
+    {
+      "x": 6.916916328723794,
+      "y": 4.368075010695913
+    }
+  ],
+  "traceDifficulty": "medium",
+  "goal": null
+}

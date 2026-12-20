@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { modeFor, validateRoom } from '../domain/model.ts';
+import { modeFor, readSavedRoomDefinition, validateRoom } from '../domain/model.ts';
 import { defaultColors } from '../rendering/colors.ts';
 import { liveTraceAccuracy, sampleTrace, startTrace, traceAccuracy } from '../simulation/trace-scoring.ts';
 import { removeFolder, type MapLibrary } from './folders.ts';
 import { exportLibrary, mergeLibraries, readLibraryBackup } from './library-backup.ts';
 import { installPrebuiltMaps, prebuiltMaps } from './prebuilt.ts';
 import { loadLibrary, makeStored, saveLibrary } from './repository.ts';
+import previousPractice from './prebuilt/passive-target-practice-legacy.json' with {type:'json'};
 
 test('Pro penalizes a wide final turn on Wall Stake before reaching the goal', () => {
   const {trace:points,goal} = prebuiltMaps[0].definition;
@@ -42,11 +43,16 @@ test('a new and an existing library both get the released maps once', () => {
     ['Small Canvas, Fast Line','freestyle'],
     ['Hotspot Grid','survival'],
     ['Passive Target Practice','freestyle'],
-    ['Defensive Looper Practice','freestyle'],
+    ['P-Turn','freestyle'],
+    ['Hug Boostable Body','tracer'],
+    ['Layered Gourd, Guarded Exit','survival'],
   ]);
-  assert.equal(fresh.folders.length,1);
-  assert.equal(fresh.folders[0].name,'Pre-Built Maps');
-  assert.ok(fresh.rooms.every(map=>map.folderId===fresh.folders[0].id));
+  const [root,firstPack,secondPack] = fresh.folders;
+  assert.deepEqual(fresh.folders.map(folder=>folder.name),['Pre-Built Maps','Pack 1','Pack 2']);
+  assert.equal(firstPack.parentId,root.id);
+  assert.equal(secondPack.parentId,root.id);
+  assert.ok(fresh.rooms.slice(0,4).every(map=>map.folderId===firstPack.id));
+  assert.ok(fresh.rooms.slice(4).every(map=>map.folderId===secondPack.id));
   assert.equal(fresh.rooms[2].definition.startingScore,60_000);
   assert.equal(installPrebuiltMaps(fresh),fresh);
 
@@ -58,15 +64,15 @@ test('a new and an existing library both get the released maps once', () => {
 
 test('a later pack adds only its new maps and preserves changes to earlier maps', () => {
   const seeded = installPrebuiltMaps({rooms:[],folders:[]},prebuiltMaps.slice(0,3));
-  const current = removeFolder(seeded,seeded.folders[0].id);
+  const current = removeFolder(removeFolder(seeded,seeded.folders[1].id),seeded.folders[0].id);
   const edited = {...current.rooms[0],definition:{...current.rooms[0].definition,name:'My trace'}};
   const updated = installPrebuiltMaps({...current,rooms:[edited,...current.rooms.slice(1)]});
-  assert.equal(updated.rooms.length,6);
+  assert.equal(updated.rooms.length,8);
   assert.equal(updated.rooms[0],edited);
   assert.equal(updated.rooms[0].folderId,undefined);
   assert.deepEqual(updated.rooms.slice(1,3),current.rooms.slice(1));
   assert.equal(updated.rooms[3].definition.name,'Hotspot Grid');
-  assert.equal(updated.folders.find(folder=>folder.id===updated.rooms[3].folderId)?.name,'Pre-Built Maps');
+  assert.equal(updated.folders.find(folder=>folder.id===updated.rooms[3].folderId)?.name,'Pack 1');
 });
 
 test('the Small Canvas score update runs once and preserves local map choices', () => {
@@ -87,7 +93,7 @@ test('the Small Canvas score update runs once and preserves local map choices', 
 
 test('the obstacle course updates the original built-in layout and preserves customized layouts', () => {
   const map = prebuiltMaps.find(map=>map.id==='prebuilt:passive-target-practice')!;
-  const {bots,...definition} = map.definition;
+  const {bots,...definition} = validateRoom(previousPractice);
   const legacy = validateRoom({...definition,obstacles:[],passiveTarget:{loop:bots![0].patrol,startingScore:bots![0].startingScore},latencyMs:40});
   const saved = {...makeStored(legacy,map.id),folderId:'practice',local:{lastDeath:null,starred:true}};
   const library = {rooms:[saved],folders:[{id:'practice',name:'Practice'}],installedPrebuiltMaps:[map.id]};
@@ -122,7 +128,8 @@ test('the Hotspot Grid update refreshes previous layouts and preserves custom ma
 test('the published obstacle course loads with cardinal walls and snake segments on both fresh and existing installs', () => {
   const map = prebuiltMaps.find(map=>map.id==='prebuilt:passive-target-practice')!;
   assert.ok(map.definition.obstacles.every(wall=>(wall.rotation ?? 0)%90===0));
-  const previous = {...map.definition,obstacles:map.definition.obstacles.map(wall=>{
+  const stockLayout = validateRoom(previousPractice);
+  const previous = {...stockLayout,obstacles:stockLayout.obstacles.map(wall=>{
     if (wall.id==='angled-wall') return {...wall,rotation:18};
     if (wall.id==='angled-snake') return {...wall,rotation:35};
     return wall;
@@ -135,7 +142,8 @@ test('the published obstacle course loads with cardinal walls and snake segments
   }});
   try {
     const stock = installPrebuiltMaps({rooms:[],folders:[]},[map]);
-    saveLibrary({...stock,rooms:[{...stock.rooms[0],definition:previous,local:{lastDeath:null,starred:true}}]});
+    saveLibrary({...stock,installedPrebuiltMaps:[map.id],
+      rooms:[{...stock.rooms[0],definition:previous,local:{lastDeath:null,starred:true}}]});
     const updated = installPrebuiltMaps(loadLibrary(),[map]);
     assert.deepEqual(updated.rooms[0].definition,map.definition);
     assert.equal(updated.rooms[0].local.starred,true);
@@ -165,4 +173,34 @@ test('deletions survive both a browser reload and a library backup', () => {
     if (original) Object.defineProperty(globalThis,'localStorage',original);
     else delete (globalThis as {localStorage?:Storage}).localStorage;
   }
+});
+
+test('upgrading a flat library moves built-in maps into packs and retires only the official Looper map',()=>{
+  const stock = prebuiltMaps.slice(0,5).map(map=>({...makeStored(map.definition,map.id),folderId:'prebuilt-maps'}));
+  const local = {...stock[0],definition:{...stock[0].definition,latencyMs:30,traceDifficulty:'pro' as const},
+    local:{lastDeath:null,starred:true}};
+  const moved = {...stock[1],folderId:'personal-folder'};
+  const legacy = {rooms:[local,moved,...stock.slice(2),makeStored(undefined,'prebuilt:defensive-looper-practice'),
+    makeStored(undefined,'personal-map')],folders:[{id:'prebuilt-maps',name:'Pre-Built Maps'},
+      {id:'personal-folder',name:'Mine'}],installedPrebuiltMaps:[...stock.map(room=>room.id),'prebuilt:defensive-looper-practice']};
+  const updated = installPrebuiltMaps(legacy);
+  assert.deepEqual(updated.rooms[0],{...local,folderId:'prebuilt-pack-1'});
+  assert.equal(updated.rooms[1],moved);
+  assert.equal(updated.rooms[4].folderId,'prebuilt-pack-2');
+  assert.ok(!updated.rooms.some(room=>room.id==='prebuilt:defensive-looper-practice'));
+  assert.ok(updated.rooms.some(room=>room.id==='personal-map'));
+  assert.equal(installPrebuiltMaps(updated),updated);
+
+  const movedAgain = {...updated,rooms:[local,...updated.rooms.slice(1)]};
+  assert.equal(installPrebuiltMaps(movedAgain),movedAgain);
+});
+
+test('a retired bot in an older saved map or backup leaves the map and passive bots usable',()=>{
+  const passive = validateRoom(previousPractice).bots![0];
+  const definition = {...makeStored().definition,bots:[passive,{...passive,id:'retired',type:'defensive-looper',x:24,y:6}]};
+  assert.deepEqual(readSavedRoomDefinition(definition).bots,[passive]);
+  assert.throws(()=>validateRoom(definition),/invalid model/);
+  const backup = JSON.parse(exportLibrary({rooms:[makeStored(undefined,'older-custom')],folders:[]},defaultColors));
+  backup.maps[0].definition = definition;
+  assert.deepEqual(readLibraryBackup(JSON.stringify(backup)).rooms[0].definition.bots,[passive]);
 });

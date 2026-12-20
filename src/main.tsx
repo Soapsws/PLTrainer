@@ -707,7 +707,7 @@ function Editor({stored,colors,displayMode,liveFreestyle,onSave,onCancel,onRecor
     if (bot ? botCount>=maxBots : draft.obstacles.length>=500 || shape.height>height) return;
     const prototype:MapObject = bot
       ? {kind:'bot',value:{id,type,x:width/2,y:height/2,direction:'right',spawnMode:'fixed',
-        respawnDelay:defaultBotRespawnDelay,startingScore:type==='defensive-looper' ? 4000 : 0}}
+        respawnDelay:defaultBotRespawnDelay,startingScore:0}}
       : {kind:'wall',value:{id,boostable:true,kind:type==='snake-segment' ? type : undefined,...shape,
         x:(width-shape.width)/2,y:(height-shape.height)/2}};
     // Prefer the center and try nearby points before moving toward the edges.
@@ -2013,7 +2013,7 @@ const download = (map:StoredRoom) => downloadJSON(
 );
 const importLibrary = (backup:MapLibrary) => {
   const {rooms:maps,folders:incomingFolders} = backup;
-  const merged = mergeLibraries(library,backup);
+  const merged = installPrebuiltMaps(mergeLibraries(library,backup));
   if ((maps.length || incomingFolders.length || backup.installedPrebuiltMaps?.length) &&
       !save(merged.rooms,merged.folders,merged.installedPrebuiltMaps)) return false;
   setMessage(maps.length ? `Imported ${maps.length} ${maps.length===1 ? 'map' : 'maps'}` : incomingFolders.length ? 'Folders imported.' : 'The backup is empty.');
